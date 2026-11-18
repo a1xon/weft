@@ -124,7 +124,8 @@ pub(super) fn read(out: &str, now_ms: u64, off_s: i64) -> Vec<Bar> {
         if let Some(g) = v.pointer("/command/data/groups").and_then(Value::as_array) {
             return groups(g);
         }
-        if let Some(r) = find(&v, "rate_limits") {
+        // its app server's answer (`account/rateLimits/read`) names them in camelCase
+        if let Some(r) = find(&v, "rate_limits").or_else(|| find(&v, "rateLimits")) {
             return rate_limits(r, now_ms);
         }
     }
@@ -150,16 +151,17 @@ fn groups(groups: &[Value]) -> Vec<Bar> {
 }
 
 /// codex: a primary and a secondary window, by their length; a window that started over since the
-/// log was written is unused.
+/// log was written is unused. Its session logs spell the keys in snake_case, its app server in camelCase.
 fn rate_limits(r: &Value, now_ms: u64) -> Vec<Bar> {
-    let scope = r["limit_name"].as_str().map(words_of).unwrap_or_default();
+    let key = |o: &'_ Value, a: &str, b: &str| o.get(a).filter(|x| !x.is_null()).or_else(|| o.get(b)).cloned().unwrap_or(Value::Null);
+    let scope = key(r, "limit_name", "limitName").as_str().map(words_of).unwrap_or_default();
     ["primary", "secondary"]
         .iter()
         .filter_map(|k| {
             let w = r.get(*k).filter(|w| w.is_object())?;
-            let used = w["used_percent"].as_f64()?;
-            let resets = w["resets_at"].as_u64().map(|s| s * 1000);
-            let mins = w["window_minutes"].as_u64().unwrap_or(0);
+            let used = key(w, "used_percent", "usedPercent").as_f64()?;
+            let resets = key(w, "resets_at", "resetsAt").as_u64().map(|s| s * 1000);
+            let mins = key(w, "window_minutes", "windowDurationMins").as_u64().unwrap_or(0);
             let name = match mins {
                 10_080 => "week".to_string(),
                 43_200 => "month".to_string(),
@@ -285,6 +287,19 @@ mod tests {
             Bar { name: "week".into(), used: 12.5, resets: Some(NOON + 86_400_000), scope: String::new() },
         ]);
         assert_eq!(read(&l(NOON / 1000 - 600), NOON, BERLIN)[0].used, 0.0);
+    }
+
+    #[test]
+    fn the_codex_app_servers_answer_gives_the_same_windows() {
+        let out = format!(
+            r#"{{"id":2,"result":{{"ordinaryUsageAllowed":true,"rateLimits":{{"limitId":"codex","limitName":null,"normalModelSlug":null,"primary":{{"usedPercent":34,"windowDurationMins":300,"resetsAt":{}}},"secondary":{{"usedPercent":12.5,"windowDurationMins":10080,"resetsAt":{}}},"credits":{{"hasCredits":false}},"planType":"plus"}}}}}}"#,
+            NOON / 1000 + 600,
+            NOON / 1000 + 86_400
+        );
+        assert_eq!(read(&out, NOON, BERLIN), vec![
+            Bar { name: "5h".into(), used: 34.0, resets: Some(NOON + 600_000), scope: String::new() },
+            Bar { name: "week".into(), used: 12.5, resets: Some(NOON + 86_400_000), scope: String::new() },
+        ]);
     }
 
     #[test]

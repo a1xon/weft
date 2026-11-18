@@ -335,14 +335,43 @@ pub fn input_holds(screen: &Screen, probe: &str) -> bool {
 /// Claude Code draws its input box between two rules, its status bar under the box, and under that
 /// a row for each agent it runs in the background ("● main", "◯ general-purpose  Checking …").
 /// At least 1, the status bar; 1 as well where no such box is drawn.
+/// Codex draws no rules: its input row ("» Ask Codex to do anything", "›" before 0.170) counts as
+/// the rule, so "• Working (4s • esc to interrupt)" right above it stays in reach when the line
+/// under the box (model · folder · thread name) wraps onto a second row.
 pub fn under_box(rows: &[&str]) -> usize {
     // the status bar, "● main" and a row for each of up to 14 agents
     const MOST: usize = 16;
-    let rule = |l: &&str| {
+    let edge = |l: &&str| {
         let t = l.trim();
-        t.chars().count() >= 20 && t.chars().all(|c| c == '─')
+        (t.chars().count() >= 20 && t.chars().all(|c| c == '─')) || input_row(l)
     };
-    rows.iter().rev().take(MOST + 1).position(rule).unwrap_or(1).max(1)
+    rows.iter().rev().take(MOST + 1).position(edge).unwrap_or(1).max(1)
+}
+
+/// Codex's input row: "» Ask Codex to do anything" (0.170 on a fresh session), "› Ask …" / "› typed
+/// text" otherwise. Not one of its numbered dialog options ("› 1. Trust and continue").
+fn input_row(l: &str) -> bool {
+    l.starts_with('»') || l == "›" || (l.starts_with("› ") && !l[4..].starts_with(|c: char| c.is_ascii_digit()))
+}
+
+/// The rows above Codex's input box: what stands under it near the bottom is its footer (model ·
+/// folder · thread name, which wraps, and the shortcuts), never the agent's words. A row the
+/// input row is the echo of a message has the answer under it, more than these few rows.
+fn above_input(rows: &[String]) -> &[String] {
+    const FOOTER: usize = 5;
+    let mut under = 0;
+    for (i, l) in rows.iter().enumerate().rev() {
+        if input_row(l) {
+            return &rows[..i];
+        }
+        if !l.trim().is_empty() {
+            under += 1;
+            if under > FOOTER {
+                break;
+            }
+        }
+    }
+    rows
 }
 
 /// Is one of an agent's dialogs (`patterns`: its question or one of its options) up on the screen?
@@ -440,6 +469,7 @@ pub fn dedent(text: &str) -> String {
 /// The rows of `rows` that are the agent's words: no blank runs, echo of `prompt`, tool calls,
 /// input box or terminal chrome. Applying it twice changes nothing.
 pub fn response_rows(rows: &[String], prompt: &str, chrome: &[String]) -> Vec<String> {
+    let rows = above_input(rows);
     let want: Vec<String> = prompt.lines().map(norm).filter(|l| l.chars().count() >= 8).collect();
     let mut out: Vec<String> = Vec::new();
     for l in rows {
@@ -593,6 +623,35 @@ pub fn paste_payload(screen: &Screen, text: &str) -> Vec<u8> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn codex_s_footer_under_its_input_box_is_not_the_answer() {
+        // Codex 0.170 at 110 columns: model · folder · thread name under the box, wrapped
+        let screen: Vec<String> = [
+            "\u{203a} Reply with a table of the moons of Mars",
+            "",
+            "\u{2022}  Moon of Mars    Mean radius (km)",
+            "   Phobos                     11.08",
+            "   Deimos                       6.2",
+            "  STATUS: DONE",
+            "",
+            "  Worked for 17s \u{2022} 6:09 PM",
+            "",
+            "\u{203a} Ask Codex to do anything",
+            "",
+            "  GPT-6.2-Sol low \u{b7} /tmp/claude-1000/-home-piet-Documents-bytecraftProjects-2026-agenticCanvas2/273e6abd-366b-",
+            "  400b-98ed-196a0748c67b/scratchpad/cx \u{b7} List Mars moons and radii",
+            "  \u{2190} for agents \u{b7} ? for shortcuts",
+        ]
+        .iter()
+        .map(|s| s.to_string())
+        .collect();
+        let chrome = crate::model::Config::default().chrome;
+        let out = response_rows(&screen, "Reply with a table of the moons of Mars", &chrome);
+        assert_eq!(out.last().map(String::as_str), Some("  STATUS: DONE"), "{out:?}");
+        assert!(out.iter().any(|l| l.contains("Deimos")) && !out.iter().any(|l| l.contains("GPT-6.2") || l.contains("scratchpad/cx")));
+        assert_eq!(response_rows(&out, "Reply with a table of the moons of Mars", &chrome), out, "twice changes nothing");
+    }
+
     use super::*;
 
     fn v(a: &[&str]) -> Vec<String> {

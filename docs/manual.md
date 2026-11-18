@@ -840,8 +840,8 @@ turn said. The first words of such lines are `errors` per agent (Claude Code and
 chosen agent's plan is used: the 5-hour window and the week (amber from 75 %, red from 90 %), plus
 the chosen model's own limit where the CLI has one (Claude's *Sonnet only* week, agy's groups of
 models). Its tooltip says when each starts over. The CLI is asked by `usage_cmd`, which costs no
-tokens (claude and agy answer `-p /usage` themselves; for codex the newest of its own session logs is
-read, nothing is asked), at most every 15 minutes and only while a page shows that agent. The answer
+tokens (claude and agy answer `-p /usage` themselves; codex's own app server answers
+`account/rateLimits/read`, and without it the newest of its session logs is read), at most every 15 minutes and only while a page shows that agent. The answer
 is kept in `~/.local/state/weft/usage.json` for every board, so a reload, a second page or another
 board does not ask again; a click on the meter asks now, at most once a minute.
 

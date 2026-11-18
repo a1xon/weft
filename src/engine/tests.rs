@@ -1138,6 +1138,30 @@ fn every_kind_of_background_work_claude_code_names_holds_the_step() {
 }
 
 #[test]
+fn codex_0_170_screens_read_as_codex_draws_them() {
+    // Codex 0.170 (2026-11-18, probed in tmux at 110 columns): no rules round its input box, and the
+    // line under it (model · folder · thread name) wraps, so the turn marker was the fifth row
+    let e = engine();
+    let cfg = e.cfg.agents.get("codex");
+    let seen = |s: &str| {
+        let mut r = Rt::new(110, 34);
+        r.parser.process(s.replace('\n', "\r\n").as_bytes());
+        r.read_screen(cfg, Instant::now());
+        (r.work, r.turn, r.attn)
+    };
+    let under = "\u{bb} Ask Codex to do anything\n  GPT-6.2-Sol ultra \u{b7} /home/piet/Documents/bytecraftProjects/2026/agenticCanvas2/some/deeper/folder \u{b7}\n  Run command, compare diameters\n  \u{2190} for agents \u{b7} ? for shortcuts";
+    let busy = format!("\u{203a} Run the shell command sleep 8\n\n\u{2022} I'll run the command.\n\n\u{2022} Working (4s \u{2022} esc to interrupt) \u{b7} 1 background terminal running \u{b7} /ps to view\n\n{under}");
+    assert_eq!(seen(&busy), (true, true, false));
+    let done = format!("\u{2022} Ran sleep 8; echo hi\n  \u{2514} hi\n\n  Worked for 14s \u{2022} 5:42 PM\n\n{under}");
+    assert_eq!(seen(&done), (false, false, false));
+    // its two dialogs before the first prompt: typing into either would pick an option
+    let trust = "  Folder access\n  /tmp/x\n\n  Trust this folder? Codex can read, edit, and run files here.\n\n\u{203a} 1. Trust and continue\n  2. Back to Agent Command Center\n\n  enter continue \u{b7} esc back";
+    assert!(seen(trust).2);
+    let hooks = "  Hooks need review\n  1 hook is new or changed.\n\n\u{203a} 1. Review hooks\n  2. Trust all and continue\n  3. Continue without trusting (hooks won't run)\n\n  enter confirm \u{b7} esc skip";
+    assert!(seen(hooks).2);
+}
+
+#[test]
 fn the_wait_for_background_work_counts_from_the_last_turn() {
     // n454 woke whenever a watch of its own fired, for over an hour. The status bar names the watch
     // during each turn too: that time must not count toward the cap on resting

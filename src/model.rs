@@ -736,8 +736,13 @@ fn default_agents() -> BTreeMap<String, AgentCfg> {
         AgentCfg {
             cmd: "codex".into(),
             label: "Codex".into(),
+            // 0.170 asks "Trust this folder?" ("› 1. Trust and continue") and, when a hook is new
+            // or changed, "Hooks need review" before its first prompt
             attention: strings(&[
                 "Do you trust the contents of this directory",
+                "Trust this folder?",
+                "Trust and continue",
+                "Hooks need review",
                 "Would you like to run the following command",
                 // blocking self-update menu: Enter would pick "Update now"
                 "Update now",
@@ -746,7 +751,8 @@ fn default_agents() -> BTreeMap<String, AgentCfg> {
             model_arg: "-m {}".into(),
             models_cmd: "codex debug models".into(),
             effort_arg: "-c model_reasoning_effort={}".into(),
-            efforts: strings(&levels),
+            // 0.170 adds "ultra" above max (`codex debug models`: the GPT-6 sol/astra/terra models)
+            efforts: strings(&["low", "medium", "high", "xhigh", "max", "ultra"]),
             yolo_arg: "--dangerously-bypass-approvals-and-sandbox".into(),
             working: strings(&["background terminal"]),
             busy: strings(&["esc to interrupt"]),
@@ -759,9 +765,10 @@ fn default_agents() -> BTreeMap<String, AgentCfg> {
                 .into(),
             asks_cmd: r#"codex exec -m gpt-6-luna -c model_reasoning_effort=medium -s read-only --ephemeral --skip-git-repo-check "$WEFT_ASKS_REQ""#
                 .into(),
-            // `codex exec` has no command for it, but every turn logs the limits it was told: the
-            // newest log that has them (nothing is asked)
-            usage_cmd: r#"for f in $(find "${CODEX_HOME:-$HOME/.codex}/sessions" -name 'rollout-*.jsonl' -mtime -31 2>/dev/null | xargs -r ls -t | head -n 5); do l=$(grep -h '"rate_limits":{"' "$f" | tail -n 1); if [ -n "$l" ]; then printf '%s\n' "$l"; break; fi; done"#
+            // `codex exec` has no command for it: its app server answers `account/rateLimits/read`
+            // (no model request, ~0.6 s; stdin closes once the answer is in, which ends it). Without
+            // it, the newest session log that has them: every turn logs the limits it was told
+            usage_cmd: r#"t=$(mktemp); { printf '%s\n' '{"method":"initialize","id":1,"params":{"clientInfo":{"name":"weft","version":"1"}}}' '{"method":"initialized"}' '{"method":"account/rateLimits/read","id":2}'; i=0; while [ $i -lt 150 ] && ! grep -q '"id":2' "$t"; do sleep 0.2; i=$((i+1)); done; } | codex app-server >"$t" 2>/dev/null; l=$(grep -h '"id":2,"result"' "$t"); rm -f "$t"; if [ -n "$l" ]; then printf '%s\n' "$l"; exit 0; fi; for f in $(find "${CODEX_HOME:-$HOME/.codex}/sessions" -name 'rollout-*.jsonl' -mtime -31 2>/dev/null | xargs -r ls -t | head -n 5); do l=$(grep -h '"rate_limits":{"' "$f" | tail -n 1); if [ -n "$l" ]; then printf '%s\n' "$l"; break; fi; done"#
                 .into(),
             // one Ctrl+C at its prompt ends it with "To continue this session, run: codex resume <id>"
             resume_arg: "resume {}".into(),
