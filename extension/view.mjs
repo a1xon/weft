@@ -40,9 +40,15 @@ export async function cannotRead(e) {
 // ------------------------------------------------------------------ the picker
 export function mark() {
   if (globalThis.__weftMark) { globalThis.__weftMark.again(); return; }
-  const s = document.createElement('script');
-  s.src = 'mark.js';
-  document.head.appendChild(s);
+  // (the model and reasoning pickers first: mark.js uses them)
+  const t = document.createElement('script');
+  t.src = 'tune.js';
+  t.onload = t.onerror = () => {
+    const s = document.createElement('script');
+    s.src = 'mark.js';
+    document.head.appendChild(s);
+  };
+  document.head.appendChild(t);
 }
 
 // `ready()` once the page can be marked: when the weft button opened it, the picker starts then

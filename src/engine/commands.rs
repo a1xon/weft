@@ -475,7 +475,8 @@ pub enum Cmd {
     },
     /// Something the person marked on a web page (the browser extension, see marks.rs): a new
     /// agent starts on `text` (in `cwd`, `agent` or the person's last one; `draft`: only placed),
-    /// or the agent `to` is asked.
+    /// or the agent `to` is asked. `model` / `effort`: what the person picked in the browser (absent:
+    /// as the launch pad has them for a new agent, as it runs for an agent on the board).
     Mark {
         text: String,
         #[serde(default)]
@@ -486,6 +487,10 @@ pub enum Cmd {
         cwd: Option<String>,
         #[serde(default)]
         draft: bool,
+        #[serde(default)]
+        model: Option<String>,
+        #[serde(default)]
+        effort: Option<String>,
     },
 }
 
@@ -599,7 +604,9 @@ impl Engine {
             Cmd::Here {} => json!({"ok": true}),
             Cmd::Writing { ids } => self.cmd_writing(client, ids),
             Cmd::ArchiveHold { on } => self.cmd_archive_hold(on),
-            Cmd::Mark { text, to, agent, cwd, draft } => self.cmd_mark(text, to, agent, cwd, draft),
+            Cmd::Mark { text, to, agent, cwd, draft, model, effort } => {
+                self.cmd_mark(text, to, agent, cwd, draft, super::marks::Tune { model, effort })
+            }
         }
     }
 }

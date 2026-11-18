@@ -30,7 +30,7 @@ async function start(tab) {
     if (/^text\/(x-)?markdown$/.test(type) || (type === 'text/plain' && isMd(tab.url))) { openIn(MD, tab); return; }
     // the page's own world (components, console) first, then the picker beside it
     await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['probe.js'], world: 'MAIN' });
-    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['mark.js'] });
+    await chrome.scripting.executeScript({ target: { tabId: tab.id }, files: ['tune.js', 'mark.js'] });
   } catch (e) {
     if (isPdf(tab.url)) { openIn(VIEWER, tab); return; }
     if (isMd(tab.url)) { openIn(MD, tab); return; }

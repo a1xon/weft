@@ -96,6 +96,9 @@
     .dest label { color: #566782; text-align: right; }
     select { width: 100%; background: #0e141d; border: 1px solid #2a3a50; border-radius: 2px; padding: 4px 6px; color: #c6d2e4; }
     select:hover { border-color: #3d5370; }
+    .tune { display: flex; gap: 6px; min-width: 0; }
+    .tune select { flex: 1; min-width: 0; }
+    [hidden] { display: none !important; }
     .ft { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; padding: 9px 14px 11px 12px; border-top: 1px solid #1b2634; }
     .st { flex: 1; min-width: 0; color: #8496b0; }
     .st.err, .st.ok { flex-basis: 100%; }
@@ -121,7 +124,7 @@
       <div class="body">
         <div class="list"></div>
         <div class="add"><button class="more" title="Alt+Shift+W">+ mark another</button><span class="tip">${doc && doc.select ? 'or select text' : 'or select text first'}</span><span class="ctx"></span></div>
-        <div class="dest"><label>to</label><select class="to"></select><label>on</label><select class="board" title="the board the card goes to"></select></div>
+        <div class="dest"><label>to</label><select class="to"></select><label>on</label><select class="board" title="the board the card goes to"></select><label class="tunel">with</label><div class="tune"><select class="model" title="the model a new agent runs"></select><select class="effort" title="how much it reasons"></select></div></div>
       </div>
       <div class="ft"><span class="st"></span><button class="draft" title="put the card on the canvas without starting it">card only</button><button class="go">send <kbd>ctrl ⏎</kbd></button></div>
     </div></div>
@@ -132,6 +135,17 @@
   if (doc) hint.style.top = '50px';
   const boardSel = $('.board'), toSel = $('.to'), list = $('.list'), st = $('.st'), ctx = $('.ctx'), cnt = $('.cnt');
   const goBtn = $('.go'), draftBtn = $('.draft'), foldBtn = $('.fold');
+  const modelSel = $('.model'), effortSel = $('.effort'), tuneRow = $('.tune'), tuneLab = $('.tunel');
+  const tune = globalThis.__weftTune;
+  // the model and reasoning pickers follow the agent picked (tune.js)
+  async function fillTune() {
+    const b = boards && boards.boards.find(x => x.dir === boardSel.value);
+    if (tune) await tune.fill(boards, toSel.value, (b && b.agents) || [], modelSel, effortSel);
+    else modelSel.hidden = effortSel.hidden = true;
+    const none = modelSel.hidden && effortSel.hidden;
+    tuneRow.hidden = tuneLab.hidden = none;
+  }
+  modelSel.addEventListener('change', () => { tuneRow.hidden = tuneLab.hidden = modelSel.hidden && effortSel.hidden; });
 
   // ------------------------------------------------------------------ state
   const marks = [];          // { el, range (selected text) | null, area (page px) | null, info, shots, note }
@@ -704,11 +718,13 @@
     }
     if (want && [...toSel.options].some(o => o.value === want)) toSel.value = want;
     draftBtn.disabled = !toSel.value.startsWith('new:');
+    fillTune();
   }
   boardSel.addEventListener('change', () => fillTo(''));
   toSel.addEventListener('change', () => {
     draftBtn.disabled = !toSel.value.startsWith('new:');
     if (toSel.value.startsWith('new:')) { boardSel.dataset.agent = toSel.value.slice(4); store.set('agent', toSel.value.slice(4)); }
+    fillTune();
   });
 
   async function send(draft) {
@@ -730,6 +746,7 @@
       // a new agent works where the server runs, when that is this board's
       cwd: g && g.dir === dir ? g.cwd || '' : '',
       to: to.startsWith('id:') ? to.slice(3) : '', agent: to.startsWith('new:') ? to.slice(4) : '', draft: !!draft,
+      ...(tune ? tune.read(to, modelSel, effortSel) : {}),
       page: doc ? doc.page() : { url: location.href, title: document.title, w: innerWidth, h: innerHeight, dpr: devicePixelRatio },
       marks: marks.map(m => ({ note: m.note.trim(), ...m.info, crop: m.shots && m.shots.crop, view: m.shots && m.shots.view })),
       log: pageLog(),

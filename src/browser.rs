@@ -47,6 +47,8 @@ const FILES: &[(&str, &[u8])] = &[
     ("md.html", include_bytes!("../extension/md.html")),
     ("md.js", include_bytes!("../extension/md.js")),
     ("md-open.js", include_bytes!("../extension/md-open.js")),
+    ("tune.js", include_bytes!("../extension/tune.js")),
+    ("prompts.js", include_bytes!("../extension/prompts.js")),
     ("pdfjs/LICENSE", include_bytes!("../extension/pdfjs/LICENSE")),
     ("mdit/LICENSE", include_bytes!("../extension/mdit/LICENSE")),
     // weft's own fonts, for the box and the viewers
@@ -201,6 +203,9 @@ pub struct Mark {
     pub md: Option<MdAt>,
     /// the text that was selected, when that is the mark
     pub quote: String,
+    /// a prompt box the page itself asked for (`data-weft-prompt`, prompts.js): what the page says
+    /// is there, and the pictures it shows there
+    pub place: Option<Place>,
     /// screenshots as data URLs: the mark with room around it, the whole viewport
     pub crop: Option<String>,
     pub view: Option<String>,
@@ -209,6 +214,19 @@ pub struct Mark {
     pub crop_file: String,
     #[serde(skip)]
     pub view_file: String,
+}
+
+/// A place on a page of this machine where the page put a prompt box (prompts.js): its name, what
+/// the page says about it, and the addresses of the pictures shown there.
+#[derive(Deserialize, Default, Debug)]
+#[serde(default)]
+pub struct Place {
+    pub label: String,
+    pub context: String,
+    pub pictures: Vec<String>,
+    /// the pictures that are image files on this machine (set here, not by the page)
+    #[serde(skip)]
+    pub files: Vec<String>,
 }
 
 #[derive(Deserialize, Default, Debug)]
@@ -245,6 +263,9 @@ struct Send {
     to: String,
     agent: String,
     draft: bool,
+    /// picked in the box: absent = as the launch pad has it (a new agent), as it runs (one on the board)
+    model: Option<String>,
+    effort: Option<String>,
     page: Page,
     marks: Vec<Mark>,
     log: PageLog,
@@ -310,7 +331,8 @@ fn boards_reply(url: &str) -> Value {
                 if let Ok(r) = client::call_at(i.port, &i.token, json!({"op": "ls"})) {
                     for n in r["nodes"].as_array().into_iter().flatten() {
                         if kinds.iter().any(|k| n["agent"] == json!(k)) {
-                            agents.push(json!({"id": n["id"], "name": n["name"], "agent": n["agent"], "status": n["status"]}));
+                            agents.push(json!({"id": n["id"], "name": n["name"], "agent": n["agent"], "status": n["status"],
+                                           "model": n["model"], "effort": n["effort"]}));
                         }
                     }
                 }
@@ -322,8 +344,46 @@ fn boards_reply(url: &str) -> Value {
     let rank = |k: &str| ["claude", "agy", "codex"].iter().position(|x| *x == k).unwrap_or(99);
     let mut agents = kinds.clone();
     agents.sort_by(|a, b| rank(a).cmp(&rank(b)).then(a.cmp(b)));
-    json!({"ok": true, "build": model::BUILD, "boards": list, "agents": agents,
+    let tune = tune_reply(&cfg, &agents, &all);
+    json!({"ok": true, "build": model::BUILD, "boards": list, "agents": agents, "tune": tune,
            "agent": cfg.prefs["agent"].as_str().unwrap_or(""), "guess": guess(url, &all)})
+}
+
+/// What can be picked for each agent in the box: its models (the config's, then those its CLI
+/// lists, as a running board has them), its reasoning levels and the models they apply to, and what
+/// the launch pad has for it now (`modelOptions`, `effortApplies` in 80-pad.js).
+fn tune_reply(cfg: &model::Config, agents: &[String], all: &[boards::Board]) -> Value {
+    let running = all.iter().filter(|b| b.up).find_map(|b| client::find_running(&b.dir));
+    let mut out = serde_json::Map::new();
+    for k in agents {
+        let Some(a) = cfg.agents.get(k) else { continue };
+        let mut models: Vec<Value> = Vec::new();
+        if !a.model_arg.is_empty() {
+            let mut seen = std::collections::HashSet::new();
+            for id in &a.models {
+                if seen.insert(id.clone()) {
+                    models.push(json!({"id": id, "label": id}));
+                }
+            }
+            let listed = match (&running, a.models_cmd.trim().is_empty()) {
+                (Some(i), false) => client::call_at(i.port, &i.token, json!({"op": "models", "agent": k})).ok(),
+                _ => None,
+            };
+            for m in listed.as_ref().and_then(|r| r["models"].as_array()).into_iter().flatten() {
+                if let Some(id) = m["id"].as_str().filter(|id| seen.insert(id.to_string())) {
+                    models.push(json!({"id": id, "label": m["label"].as_str().unwrap_or(id)}));
+                }
+            }
+        }
+        let efforts: Vec<String> = if a.effort_arg.is_empty() { Vec::new() } else { a.efforts.clone() };
+        out.insert(
+            k.clone(),
+            json!({"model": !a.model_arg.is_empty(), "models": models, "efforts": efforts, "effort_models": a.effort_models,
+                   "last": {"model": cfg.prefs["model"][k.as_str()].as_str().unwrap_or(""),
+                            "effort": cfg.prefs["effort"][k.as_str()].as_str().unwrap_or("")}}),
+        );
+    }
+    Value::Object(out)
 }
 
 /// Make the card: the board's daemon woken (or started, for a new board), the screenshots saved
@@ -339,8 +399,18 @@ async fn send(mut s: Send) -> Result<Value, String> {
     }
     let exe = std::env::current_exe().map_err(|e| e.to_string())?;
     let mut info = boards::ensure(&dir, &exe, false).await?;
+    // a daemon of an older build would drop the model and level picked: replaced by this one first,
+    // as `weft` in a terminal would (its agents keep running)
+    if (s.model.is_some() || s.effort.is_some()) && info.build != model::BUILD {
+        info = boards::ensure(&dir, &exe, true).await?;
+    }
     let shots = dir.join(".weft").join("shots");
     let stamp = crate::engine::now_ms();
+    for m in s.marks.iter_mut() {
+        if let Some(place) = m.place.as_mut() {
+            place.files = place.pictures.iter().take(MAX_PICTURES).filter_map(|u| picture_file(u)).collect();
+        }
+    }
     for (i, m) in s.marks.iter_mut().enumerate() {
         if let Some(p) = m.crop.take().and_then(|u| save_image(&shots, &format!("mark-{stamp}-{}", i + 1), &u)) {
             m.crop_file = p.to_string_lossy().into_owned();
@@ -351,7 +421,8 @@ async fn send(mut s: Send) -> Result<Value, String> {
     }
     let text = words::marked(&s.page, &s.marks, &s.log);
     let cwd = (!s.cwd.trim().is_empty()).then(|| s.cwd.trim().to_string());
-    let cmd = json!({"op": "mark", "text": text, "to": s.to, "agent": s.agent, "cwd": cwd, "draft": s.draft});
+    let cmd = json!({"op": "mark", "text": text, "to": s.to, "agent": s.agent, "cwd": cwd, "draft": s.draft,
+                     "model": s.model, "effort": s.effort});
     let r = match client::call_at(info.port, &info.token, cmd.clone()) {
         // a daemon of an older build does not know marks yet: replaced by this one, as `weft` in a
         // terminal would (its agents keep running), then asked again
@@ -372,6 +443,18 @@ fn card_name(info: &client::Info, id: &str) -> String {
 }
 
 /// A screenshot from a data URL, saved as `<name>.<png|jpg|webp>` (only images are kept).
+/// At most this many pictures of one place go into a prompt.
+const MAX_PICTURES: usize = 12;
+
+/// The file a picture's `file://` address names, when it is an image on this machine.
+fn picture_file(url: &str) -> Option<String> {
+    let path = file_path(url)?;
+    let mut head = [0u8; 16];
+    std::fs::File::open(&path).ok()?.read_exact(&mut head).ok()?;
+    image_ext(&head)?;
+    Some(path.to_string_lossy().into_owned())
+}
+
 fn save_image(dir: &Path, name: &str, data_url: &str) -> Option<PathBuf> {
     let b64 = data_url.split_once(";base64,").map(|(_, b)| b)?;
     let bytes = base64(b64)?;
@@ -455,7 +538,7 @@ fn guess_file(path: &Path, all: &[boards::Board]) -> Value {
 }
 
 /// The file a `file://` address names (`file:///home/x/a%20b.pdf`).
-fn file_path(url: &str) -> Option<PathBuf> {
+pub(crate) fn file_path(url: &str) -> Option<PathBuf> {
     let rest = url.strip_prefix("file://")?;
     let rest = rest.strip_prefix("localhost").unwrap_or(rest);
     let path = rest.split(['?', '#']).next()?;
@@ -677,6 +760,22 @@ mod tests {
         assert_eq!((g["dir"].as_str(), g["new"].as_bool(), g["file"].as_bool()), (repo.to_str(), Some(true), Some(true)));
         assert_eq!(guess(&format!("file://{}", tmp.join("loose/x.pdf").display()), &[]), Value::Null);
         std::fs::remove_dir_all(&tmp).ok();
+    }
+
+    #[test]
+    fn a_picture_of_a_prompt_box_counts_only_when_it_is_an_image_file_here() {
+        let dir = std::env::temp_dir().join(format!("weft-pictures-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let png = dir.join("a b.png");
+        std::fs::write(&png, [0x89, b'P', b'N', b'G', 13, 10, 26, 10, 0, 0, 0, 13, b'I', b'H', b'D', b'R']).unwrap();
+        let txt = dir.join("secret.png");
+        std::fs::write(&txt, b"not a picture at all, a key").unwrap();
+        let url = |p: &Path| format!("file://{}", p.to_string_lossy().replace(' ', "%20"));
+        assert_eq!(picture_file(&url(&png)).as_deref(), Some(png.to_string_lossy().as_ref()));
+        assert_eq!(picture_file(&url(&txt)), None, "named .png, but no image");
+        assert_eq!(picture_file(&url(&dir.join("gone.png"))), None);
+        assert_eq!(picture_file("https://example.com/a.png"), None, "only files of this machine");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

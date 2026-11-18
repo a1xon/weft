@@ -423,7 +423,7 @@ impl Engine {
             .iter()
             .map(|n| {
                 let rt = &self.rt[&n.id];
-                json!({"id": n.id, "name": n.name, "agent": n.agent, "status": self.eff_status(&n.id, &blocked),
+                json!({"id": n.id, "name": n.name, "agent": n.agent, "model": n.model, "effort": n.effort, "status": self.eff_status(&n.id, &blocked),
                        "runs": rt.runs, "queued": rt.queue.len(),
                        "eta": rt.checks.eta.as_ref().map(|e| (e.at as i64 - now_ms() as i64) / 1000),
                        "changes": rt.checks.feed.iter().rev().find(|f| n.checks.iter().any(|c| c.id == f.check && c.kind == CheckKind::Changes)).map(|f| f.note.lines().next().unwrap_or("").to_string())})

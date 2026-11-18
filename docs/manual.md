@@ -578,6 +578,11 @@ weft extension                 # once: then "Load unpacked" the folder it names 
   way the launch pad would (last agent, model, reasoning, addenda), in the server's folder; or an
   agent on the board (the next mark on a page goes to the agent the last one made): typed now when
   it is free, a queued-prompt card after its work while it is busy.
+* **Model and reasoning**: *with* picks them for a new agent (each agent's own list, as the launch
+  pad has it; the pick is kept per agent for the next box). For an agent on the board only the
+  reasoning can be picked: it is the agent's level from that prompt on (a free agent is started
+  again on the same conversation at it, a busy one takes it with the queued prompt); *as it runs*
+  leaves it alone. A daemon of an older build is replaced first, as `weft` in a terminal would.
 * **What the agent gets**, after your words: the page (URL, title, viewport), and per mark where
   the element is written and the components around it (React, Vue, Svelte, Angular dev builds;
   Astro and inspector plugins' source attributes), selector, text, box and the styles that shape it,
@@ -602,6 +607,24 @@ weft extension                 # once: then "Load unpacked" the folder it names 
   *source* shows the file as written, line by line, and marks lines there. The agent gets the file,
   per mark the selected text and the lines of the file it is on, as they are written, and is told
   to change the file.
+
+**Prompt boxes a page asks for.** A page opened from this machine can have a prompt box wherever it
+wants one: say what should change right there, to a new agent (with its model and reasoning) or an
+agent on the board, on the board you pick for that file (kept). The page asks with
+`<meta name="weft-prompts">` and an empty element per place:
+
+```html
+<div data-weft-prompt="Play home, signed in"
+     data-weft-context="what the page knows about this place (the agent gets it, as the page's words)"
+     data-weft-pictures="shots/home-desktop.png
+shots/home-phone.png"></div>
+```
+
+The box is the extension's own (`prompts.js`, a closed shadow root): the page cannot read what is
+typed, pick for you or send; only your own key or click sends. Only a file in a board's folder (or
+its repository) gets boxes, so a downloaded page cannot put an agent to work. The agent gets your
+words, the page's file, the place's name, the pictures that are image files on this machine (their
+paths) and the page's context, marked as the page's words.
 
 The extension never learns a daemon's address or token: the browser starts `weft` itself as the
 extension's native messaging host (only this extension may), and `weft` talks to the board.
@@ -1045,7 +1068,8 @@ src/engine/        the single actor that owns all state
     moves.rs       cards moved to another board: packed here, taken in there, a working agent's window moved along
 web/               index.html (the shell), css/*.css and js/*.js (joined in file order); dev.js (dev only)
 extension/         the browser extension: background.js (button, screenshots, native messaging), mark.js (the
-                   picker and the note box), probe.js (in the page's own world: components, console),
+                   picker and the note box), tune.js (the model and reasoning pickers of both boxes),
+                   prompts.js (the prompt boxes a local page asks for), probe.js (in the page's own world: components, console),
                    viewer.html/js (the PDF viewer: lines, paragraphs, what a mark is), md.html/js (the
                    Markdown viewer: blocks and their lines, selected text), md-open.js (a local .md goes
                    there), view.mjs + viewer.css (what both viewers share), pdfjs/ (PDF.js 6.3.289) and

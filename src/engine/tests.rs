@@ -3513,8 +3513,18 @@ fn a_mark_from_the_browser_starts_an_agent_the_way_the_launch_pad_would() {
     e.cfg.prefs = json!({"agent": "codex", "model": {"codex": "gpt-x"}, "effort": {"codex": "high"},
                          "addenda": {"report-done": false, "concise": true}, "here": {dir: site}});
     add(&mut e, "n1", "busy one", "x");
-    let r =
-        e.cmd(None, Cmd::Mark { text: "the button is too big".into(), to: String::new(), agent: String::new(), cwd: None, draft: true });
+    let r = e.cmd(
+        None,
+        Cmd::Mark {
+            text: "the button is too big".into(),
+            to: String::new(),
+            agent: String::new(),
+            cwd: None,
+            draft: true,
+            model: None,
+            effort: None,
+        },
+    );
     let id = r["id"].as_str().expect("a card").to_string();
     let n = e.node(&id).unwrap().clone();
     assert_eq!(
@@ -3532,12 +3542,78 @@ fn a_mark_from_the_browser_starts_an_agent_the_way_the_launch_pad_would() {
     std::fs::create_dir_all(&other).unwrap();
     let r = e.cmd(
         None,
-        Cmd::Mark { text: "t".into(), to: String::new(), agent: "claude".into(), cwd: Some(other.to_string_lossy().into()), draft: true },
+        Cmd::Mark {
+            text: "t".into(),
+            to: String::new(),
+            agent: "claude".into(),
+            cwd: Some(other.to_string_lossy().into()),
+            draft: true,
+            model: None,
+            effort: None,
+        },
     );
     let n2 = e.node(r["id"].as_str().unwrap()).unwrap().clone();
     assert_eq!((n2.agent.as_str(), PathBuf::from(&n2.cwd)), ("claude", other));
     assert!((n2.x - n.x).abs() >= 600.0 || (n2.y - n.y).abs() >= 260.0, "and the next one is not on top of it");
-    assert_eq!(e.cmd(None, Cmd::Mark { text: " ".into(), to: String::new(), agent: String::new(), cwd: None, draft: true })["ok"], false);
+    assert_eq!(
+        e.cmd(
+            None,
+            Cmd::Mark { text: " ".into(), to: String::new(), agent: String::new(), cwd: None, draft: true, model: None, effort: None }
+        )["ok"],
+        false
+    );
+}
+
+#[test]
+fn a_model_and_level_picked_in_the_browser_win_over_the_launch_pads() {
+    let mut e = engine();
+    e.cfg.prefs = json!({"agent": "claude", "model": {"claude": "opus"}, "effort": {"claude": "high"}});
+    let mark = |e: &mut Engine, to: &str, model: Option<&str>, effort: Option<&str>| {
+        e.cmd(
+            None,
+            Cmd::Mark {
+                text: "make it smaller".into(),
+                to: to.into(),
+                agent: if to.is_empty() { "claude".into() } else { String::new() },
+                cwd: None,
+                draft: true,
+                model: model.map(str::to_string),
+                effort: effort.map(str::to_string),
+            },
+        )
+    };
+    let tuned = |e: &Engine, r: &Value| {
+        let n = e.node(r["id"].as_str().expect("a card")).unwrap();
+        (n.model.clone(), n.effort.clone())
+    };
+    let r = mark(&mut e, "", Some("sonnet"), Some("low"));
+    assert_eq!(tuned(&e, &r), ("sonnet".into(), "low".into()), "picked");
+    let r = mark(&mut e, "", None, Some("medium"));
+    assert_eq!(tuned(&e, &r), ("opus".into(), "medium".into()), "only the level picked: the pad's model");
+    let r = mark(&mut e, "", Some(""), None);
+    assert_eq!(tuned(&e, &r), (String::new(), "high".into()), "the CLI's own model, picked as such");
+    assert_eq!(mark(&mut e, "", None, Some("ludicrous"))["ok"], false, "a level the CLI does not have");
+    assert_eq!(mark(&mut e, "", Some("opus; rm -rf ~"), None)["ok"], false, "a model name goes on a command line");
+    // an agent on the board keeps its model and takes the level from this prompt on
+    add(&mut e, "a", "fixer", "fix it");
+    {
+        let n = e.flow.nodes.iter_mut().find(|n| n.id == "a").unwrap();
+        (n.agent, n.model, n.effort) = ("claude".into(), "opus".into(), "low".into());
+        let r = e.rt.get_mut("a").unwrap();
+        (r.alive, r.armed, r.status) = (true, true, Status::Busy);
+    }
+    let r = mark(&mut e, "a", Some("haiku"), Some("high"));
+    assert_eq!(r["queued"], true);
+    assert_eq!(tuned(&e, &r).1, "high", "a busy agent: the queued prompt carries the level");
+    assert_eq!(e.node("a").unwrap().model, "opus", "its model stays");
+    e.rt.get_mut("a").unwrap().status = Status::Done;
+    e.rt.get_mut("a").unwrap().alive = false;
+    let r = mark(&mut e, "a", None, Some("medium"));
+    assert_eq!((r["ok"].as_bool(), r["id"].as_str()), (Some(true), Some("a")));
+    assert_eq!(e.node("a").unwrap().effort, "medium", "a free agent: its level from now on");
+    let r = mark(&mut e, "a", None, Some(""));
+    assert_eq!(r["ok"], true);
+    assert_eq!(e.node("a").unwrap().effort, "medium", "\"as it runs\" changes nothing");
 }
 
 #[test]
@@ -3550,10 +3626,16 @@ fn a_mark_for_a_busy_agent_waits_as_a_card_after_what_it_still_has_to_do() {
         r.armed = true;
         r.status = Status::Busy;
     }
-    let s1 = e.cmd(None, Cmd::Mark { text: "first".into(), to: "a".into(), agent: String::new(), cwd: None, draft: false });
+    let s1 = e.cmd(
+        None,
+        Cmd::Mark { text: "first".into(), to: "a".into(), agent: String::new(), cwd: None, draft: false, model: None, effort: None },
+    );
     assert_eq!((s1["queued"].as_bool(), s1["host"].as_str()), (Some(true), Some("a")));
     let s1 = s1["id"].as_str().unwrap().to_string();
-    let s2 = e.cmd(None, Cmd::Mark { text: "second".into(), to: "a".into(), agent: String::new(), cwd: None, draft: false })["id"]
+    let s2 = e.cmd(
+        None,
+        Cmd::Mark { text: "second".into(), to: "a".into(), agent: String::new(), cwd: None, draft: false, model: None, effort: None },
+    )["id"]
         .as_str()
         .unwrap()
         .to_string();
@@ -3565,10 +3647,19 @@ fn a_mark_for_a_busy_agent_waits_as_a_card_after_what_it_still_has_to_do() {
     }
     // free: told at once, no card
     e.rt.get_mut("a").unwrap().status = Status::Done;
-    let r = e.cmd(None, Cmd::Mark { text: "third".into(), to: "a".into(), agent: String::new(), cwd: None, draft: false });
+    let r = e.cmd(
+        None,
+        Cmd::Mark { text: "third".into(), to: "a".into(), agent: String::new(), cwd: None, draft: false, model: None, effort: None },
+    );
     assert_eq!((r["typed"].as_bool(), r["id"].as_str()), (Some(true), Some("a")));
     assert_eq!(e.flow.nodes.len(), 3);
-    assert_eq!(e.cmd(None, Cmd::Mark { text: "x".into(), to: "n99".into(), agent: String::new(), cwd: None, draft: false })["ok"], false);
+    assert_eq!(
+        e.cmd(
+            None,
+            Cmd::Mark { text: "x".into(), to: "n99".into(), agent: String::new(), cwd: None, draft: false, model: None, effort: None }
+        )["ok"],
+        false
+    );
 }
 
 #[test]

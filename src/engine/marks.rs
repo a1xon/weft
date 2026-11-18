@@ -2,23 +2,38 @@
 //! web page, with what they want, becomes a card. A new agent starts on it, set up the way the
 //! launch pad would set it up (the person's last agent, model, reasoning, addenda, folder), or an
 //! agent on the board is asked: at once when it is free, else as a queued prompt card linked after
-//! what it still has to do (the bar does the same, see `queueStep` in 90-omnibar.js).
+//! what it still has to do (the bar does the same, see `queueStep` in 90-omnibar.js). A model and a
+//! reasoning level picked in the browser win over the launch pad's; an agent on the board keeps its
+//! model and takes the level from that prompt on, as a queued prompt's level does (merge.rs).
 
 use super::*;
+
+/// The model and level an agent's process is started with (its command-line flags).
+fn tuning_args_of(e: &Engine, n: &Node) -> String {
+    e.cfg.agents.get(&n.agent).map(|a| tuning_args(a, &n.model, &n.effort)).unwrap_or_default()
+}
 
 /// The size of a card nobody resized, and how far its left port reaches (`NW`, `NH`, `JX` in 00-base.js).
 const CARD_W: f64 = 600.0;
 const CARD_H: f64 = 260.0;
 const PORT_X: f64 = 82.0;
 
+/// The model and reasoning level picked in the browser. None: not picked (the launch pad's for a
+/// new agent, the agent's own for one on the board); "" for a new agent: the CLI's own default.
+#[derive(Debug, Default, Clone)]
+pub struct Tune {
+    pub model: Option<String>,
+    pub effort: Option<String>,
+}
+
 impl Engine {
-    pub(super) fn cmd_mark(&mut self, text: String, to: String, agent: String, cwd: Option<String>, draft: bool) -> Value {
+    pub(super) fn cmd_mark(&mut self, text: String, to: String, agent: String, cwd: Option<String>, draft: bool, tune: Tune) -> Value {
         if text.trim().is_empty() {
             return json!({"ok": false, "error": "say what is wrong or what you want"});
         }
         // (the person's choices may have changed on another board since this one read them)
         self.sync_user_config();
-        let r = if to.trim().is_empty() { self.mark_agent(text, agent, cwd, draft) } else { self.mark_to(to.trim(), text) };
+        let r = if to.trim().is_empty() { self.mark_agent(text, agent, cwd, draft, tune) } else { self.mark_to(to.trim(), text, tune) };
         if let Some(id) = r["id"].as_str() {
             let card = self.node(id).map(|n| format!("{id} · {}", n.name)).unwrap_or_else(|| id.to_string());
             self.toast("info", &format!("{card}: marked in the browser"));
@@ -56,13 +71,36 @@ impl Engine {
         }
     }
 
+    /// A picked model and level, checked against what the agent's CLI takes: the model a plain
+    /// word (it goes on a command line), the level one of its levels.
+    fn checked_tune(&self, agent: &str, tune: &Tune) -> Result<(Option<String>, Option<String>), String> {
+        let model = tune.model.as_deref().map(str::trim).map(str::to_string);
+        let effort = tune.effort.as_deref().map(str::trim).map(str::to_string);
+        if let Some(m) = model.as_deref().filter(|m| !m.is_empty() && !plain_word(m)) {
+            return Err(format!("{m:?} is no model name"));
+        }
+        if let Some(e) = effort.as_deref().filter(|e| !e.is_empty()) {
+            let levels = self.cfg.agents.get(agent).map(|a| a.efforts.clone()).unwrap_or_default();
+            if !levels.iter().any(|l| l == e) {
+                return Err(format!("{agent} has no reasoning level {e:?}"));
+            }
+        }
+        Ok((model, effort))
+    }
+
     /// A new agent for the mark.
-    fn mark_agent(&mut self, text: String, agent: String, cwd: Option<String>, draft: bool) -> Value {
+    fn mark_agent(&mut self, text: String, agent: String, cwd: Option<String>, draft: bool, tune: Tune) -> Value {
         let Some(agent) = self.pick_agent(&agent) else { return json!({"ok": false, "error": "no agent is set up on this board"}) };
+        let (model, effort) = match self.checked_tune(&agent, &tune) {
+            Ok(t) => t,
+            Err(e) => return json!({"ok": false, "error": e}),
+        };
         let prefs = &self.cfg.prefs;
-        let tuned = |key: &str| prefs[key][agent.as_str()].as_str().unwrap_or("").to_string();
+        let tuned =
+            |key: &str, picked: Option<String>| picked.unwrap_or_else(|| prefs[key][agent.as_str()].as_str().unwrap_or("").to_string());
+        let (model, effort) = (tuned("model", model), tuned("effort", effort));
         let mut node = json!({"agent": agent, "prompt": text, "draft": draft, "addenda": self.chosen_addenda()});
-        self.tune_agent(&mut node, &agent, &tuned("model"), &tuned("effort"));
+        self.tune_agent(&mut node, &agent, &model, &effort);
         // where it works: where the marked page's server runs, else the folder new agents start in
         let dir = match cwd.filter(|c| !c.trim().is_empty()) {
             Some(c) => Some(self.abs_dir(&c)),
@@ -82,13 +120,35 @@ impl Engine {
         self.cmd_node_add(node, None, !draft)
     }
 
-    /// Ask an agent on the board: now when it is free, else as a card queued after its work.
-    fn mark_to(&mut self, to: &str, text: String) -> Value {
+    /// Ask an agent on the board: now when it is free, else as a card queued after its work. A
+    /// reasoning level picked for it is its level from this prompt on: a free agent whose process
+    /// runs at another one is started again on the same conversation and takes the prompt up then;
+    /// a busy one gets it with the queued prompt (merge.rs). It keeps its model.
+    fn mark_to(&mut self, to: &str, text: String, tune: Tune) -> Value {
         let Some(host) = self.node(to).filter(|n| n.kind() == Kind::Agent && n.agent != "sh").cloned() else {
             return json!({"ok": false, "error": format!("{to} is not an agent on this board (any more)")});
         };
+        let effort = match self.checked_tune(&host.agent, &Tune { model: None, effort: tune.effort }) {
+            Ok((_, e)) => e.filter(|e| !e.is_empty() && *e != host.effort),
+            Err(e) => return json!({"ok": false, "error": e}),
+        };
+        let effort = effort.filter(|_| self.cfg.agents.get(&host.agent).is_some_and(|a| !a.effort_arg.is_empty()));
         let status = self.eff_status(&host.id, &self.blocked_map());
         if !matches!(status, Status::Busy | Status::Starting) {
+            if let Some(e) = effort.clone() {
+                let before = tuning_args_of(self, &host);
+                if let Some(n) = self.flow.nodes.iter_mut().find(|n| n.id == host.id) {
+                    n.effort = e;
+                }
+                self.state_dirty = true;
+                self.flow_changed();
+                let after = self.node(&host.id).map(|n| tuning_args_of(self, n)).unwrap_or_default();
+                if before != after && self.restart_tuned(&host.id) {
+                    let full = self.with_addenda(&host, &text);
+                    self.enqueue(&host.id, full, text, Src::You, false);
+                    return json!({"ok": true, "id": host.id, "typed": true, "restarted": true});
+                }
+            }
             let r = self.cmd_send(host.id.clone(), text, SendMode::Auto, true);
             return if r["ok"] == json!(false) { r } else { json!({"ok": true, "id": host.id, "typed": true}) };
         }
@@ -122,7 +182,10 @@ impl Engine {
             Some(t) => self.free_spot(t.x + card_w(t) + 150.0, t.y),
             None => self.free_spot(0.0, 0.0),
         };
-        let node = json!({"agent": "step", "host": host.id, "x": x, "y": y, "draft": true, "prompt": text, "addenda": host.addenda});
+        let mut node = json!({"agent": "step", "host": host.id, "x": x, "y": y, "draft": true, "prompt": text, "addenda": host.addenda});
+        if let Some(e) = effort {
+            node["effort"] = json!(e);
+        }
         let r = self.cmd_node_add(node, None, false);
         let Some(id) = r["id"].as_str().map(str::to_string) else { return r };
         if let Err(e) = self.add_edge(&tail, &id, On::Done) {
