@@ -23,9 +23,12 @@ impl Engine {
                 self.state_dirty = true;
             }
             if changed && rt.work {
-                // something still runs in the background: has the step already given its last word?
+                // something still runs in the background: has the step already given its last word? A
+                // status line counts whether or not weft asked for one with this prompt: a message the
+                // person typed into the terminal carries no rule, yet an agent told it before ends with
+                // one (rubbermetrics n994, 2026-11-23: held 10 min on "1 shell still running" after DONE)
                 let Rt { cur, parser, .. } = rt;
-                if let Some(c) = cur.as_mut().filter(|c| c.rule) {
+                if let Some(c) = cur.as_mut() {
                     c.closed = new_since(parser, &c.before, &c.typed(), &self.cfg.chrome)
                         .and_then(|t| words::read_status(&t, c.asked))
                         .is_some_and(|(v, _)| v != Verdict::Waiting);
@@ -111,8 +114,9 @@ impl Engine {
         let act = {
             let Some(Rt { cur, parser, waiting, .. }) = self.rt.get_mut(id) else { return };
             match cur.as_mut() {
-                Some(c) if c.rule && !has_q => {
-                    // only what came after the prompt: an old status line of an earlier turn is not this one's
+                Some(c) if !has_q => {
+                    // only what came after the prompt: an old status line of an earlier turn is not this one's.
+                    // One the agent wrote unasked (a message typed into its terminal) is read all the same
                     let said = new_since(parser, &c.before, &c.typed(), &chrome);
                     match said.as_deref().and_then(|t| words::read_status(t, c.asked)) {
                         Some((Verdict::Done, _)) => Act::Done,
@@ -141,7 +145,7 @@ impl Engine {
                             }
                         },
                         // only a step whose answer a flow takes is asked again: a lone card is just quiet
-                        None if !c.asked && !c.lone => {
+                        None if c.rule && !c.asked && !c.lone => {
                             c.asked = true;
                             let text = words::missing_status();
                             c.extra.push('\n');

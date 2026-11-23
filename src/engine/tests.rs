@@ -1083,6 +1083,43 @@ fn a_step_that_gave_its_last_word_is_not_held_by_what_it_left_running() {
 }
 
 #[test]
+fn a_status_line_after_a_message_typed_into_the_terminal_ends_the_step() {
+    // rubbermetrics n994 (2026-11-23): the person typed into a finished card's terminal, so the message
+    // carried no status rule; the agent, told the rule before, ended with STATUS: DONE over "1 shell
+    // still running", and weft held the card busy for the whole background cap
+    let mut e = engine();
+    alive_agent(&mut e, "a", "build ui");
+    e.flow.nodes[0].agent = "claude".into();
+    {
+        let r = e.rt.get_mut("a").unwrap();
+        r.armed = true;
+        r.finished = true;
+        r.status = Status::Done;
+        r.parser.process("\u{276f} make sure the users dont see it\r\n".as_bytes());
+        r.keyed = "make sure the users dont see it".into();
+    }
+    e.keyed("a", "Enter");
+    assert!(e.rt["a"].cur.as_ref().is_some_and(|c| !c.rule), "nothing asked it for a status line");
+    says(&mut e, "\u{25cf} Hidden from users and deployed.\r\n\r\n  STATUS: DONE\r\n\r\n\u{273b} Baked for 30s \u{b7} done 2:54 \u{b7} 1 shell still running");
+    let t0 = Instant::now();
+    e.eval("a", t0);
+    assert!(e.rt["a"].work && !e.rt["a"].bg);
+    e.eval("a", t0 + Duration::from_secs(15));
+    assert!(e.rt["a"].finished, "it said DONE: the shell is not the step");
+    // without a status line the shell holds it, as before
+    {
+        let r = e.rt.get_mut("a").unwrap();
+        r.parser.process("\x1b[2J\x1b[H\u{276f} and the admins\r\n".as_bytes());
+        r.keyed = "and the admins".into();
+    }
+    e.keyed("a", "Enter");
+    says(&mut e, "\u{25cf} Started the deploy, I will check it.\r\n\r\n\u{273b} Baked for 3s \u{b7} done 2:58 \u{b7} 1 shell still running");
+    e.eval("a", t0 + Duration::from_secs(20));
+    e.eval("a", t0 + Duration::from_secs(50));
+    assert!(e.rt["a"].bg && !e.rt["a"].finished);
+}
+
+#[test]
 fn every_kind_of_background_work_claude_code_names_holds_the_step() {
     // rubbermetrics n454 (2026-11-07): its turn ended on "1 shell, 6 monitors still running" over an
     // agent of its own that waited too; weft knew only "shell(s) still running", took the quiet for
