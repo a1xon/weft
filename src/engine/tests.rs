@@ -979,6 +979,8 @@ fn agents_run_in_yolo_mode_unless_switched_off() {
         busy: vec![],
         queued: vec![],
         hints: vec![],
+        scrolled: vec![],
+        bottom_key: String::new(),
         limits: vec![],
         errors: vec![],
         effort_models: vec![],
@@ -1965,6 +1967,62 @@ fn waiting_does_not_go_on_for_ever() {
     }
     assert!(e.rt["a"].issue.as_deref().unwrap_or("").starts_with("still waiting for for the deploy"), "{:?}", e.rt["a"].issue);
     assert!(!e.rt["a"].finished);
+}
+
+#[test]
+fn a_view_scrolled_up_is_brought_down_before_its_silence_is_judged() {
+    // rubbermetrics-website n1043 (2026-11-25): the person scrolled the card's terminal up while the
+    // agent worked. Claude Code (2.1.332) leaves such a view where it is when the turn ends, so the
+    // report's last lines, STATUS: ISSUE with them, were out of sight, and weft asked for the line
+    let rule = "\u{2500}".repeat(60);
+    let bar = format!("{rule}\r\n\u{276f} \r\n{rule}\r\n  \u{23f5}\u{23f5} bypass permissions on (shift+tab to cycle)");
+    let scrolled = format!(
+        "  - It refused three other blade shapes as references.\r\n  - It agreed with a second reference.      1 new message (ctrl+End) \u{2193}\r\n\r\n{bar}"
+    );
+    let bottom = format!(
+        "  Decision for you: should I write that migration?\r\n\r\n  STATUS: ISSUE \u{2014} should I write the migration for row 4204?\r\n\r\n\
+\u{273b} Saut\u{e9}ed for 4m 44s \u{b7} done 9:34\r\n\r\n{bar}"
+    );
+    let paint = |e: &mut Engine, s: &str| {
+        let r = e.rt.get_mut("a").unwrap();
+        r.parser.process(format!("\x1b[2J\x1b[H{s}").as_bytes());
+        r.dirty = true;
+    };
+    let mut e = engine();
+    chained_agent(&mut e, "");
+    e.flow.nodes[0].agent = "claude".into();
+    paint(&mut e, &scrolled);
+    let t0 = Instant::now();
+    let at = |s: u64| t0 + Duration::from_secs(s);
+    e.eval("a", at(0));
+    assert!(e.rt["a"].scrolled);
+    e.eval("a", at(5));
+    let c = e.rt["a"].cur.as_ref().unwrap();
+    assert!(e.rt["a"].bottomed && !c.asked && c.extra.is_empty(), "the view is brought down, nothing is typed");
+    assert!(!e.rt["a"].finished && e.rt["a"].issue.is_none(), "nothing is judged on the view scrolled up");
+    // Ctrl+End: the end of the report comes into sight, and that is what is judged
+    paint(&mut e, &bottom);
+    e.eval("a", at(6));
+    assert!(!e.rt["a"].scrolled && !e.rt["a"].bottomed);
+    e.eval("a", at(10));
+    assert_eq!(e.rt["a"].issue.as_deref(), Some("should I write the migration for row 4204?"));
+    assert!(!e.rt["a"].cur.as_ref().unwrap().asked, "no reminder");
+    // the person scrolls up to read what it asks: the card waits for them, their view is left alone
+    paint(&mut e, &scrolled);
+    e.eval("a", at(11));
+    e.eval("a", at(60));
+    assert!(e.rt["a"].scrolled && !e.rt["a"].bottomed);
+
+    // a row that only looks like the marker: one key, one more quiet spell, then judged as before
+    let mut e = engine();
+    chained_agent(&mut e, "");
+    e.flow.nodes[0].agent = "claude".into();
+    paint(&mut e, &scrolled);
+    e.eval("a", at(0));
+    e.eval("a", at(5));
+    assert!(e.rt["a"].bottomed && !e.rt["a"].cur.as_ref().unwrap().asked);
+    e.eval("a", at(10));
+    assert!(e.rt["a"].cur.as_ref().unwrap().asked, "no status line in sight after the key: asked for it");
 }
 
 #[test]

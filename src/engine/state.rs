@@ -391,6 +391,10 @@ pub(super) struct Rt {
     pub(super) turn: bool,
     /// its input box says a message waits for the turn to end (`AgentCfg::queued`)
     pub(super) queued: bool,
+    /// its own view of the transcript stands scrolled up (`AgentCfg::scrolled`), and whether weft
+    /// pressed the key that brings it down since the screen last changed (see `Engine::bring_down`)
+    pub(super) scrolled: bool,
+    pub(super) bottomed: bool,
     /// when the text on the screen last changed (a hold on a busy agent does not count)
     pub(super) screen_changed: Instant,
     /// tmux was asked what the pane really shows while the screen sat unchanged under a turn marker
@@ -773,6 +777,8 @@ impl Rt {
             bg: false,
             turn: false,
             queued: false,
+            scrolled: false,
+            bottomed: false,
             screen_changed: Instant::now(),
             verified: None,
             status: Status::New,
@@ -973,6 +979,7 @@ impl Rt {
         let none: &[String] = &[];
         let (attention, working, busy, queued, hints) =
             agent.map_or((none, none, none, none, none), |a| (&a.attention[..], &a.working[..], &a.busy[..], &a.queued[..], &a.hints[..]));
+        let scrolled = agent.map_or(none, |a| &a.scrolled[..]);
         self.attn = term::dialog_on(&text, attention);
         let has = |hay: &str, v: &[String]| v.iter().any(|p| !p.is_empty() && hay.contains(p.as_str()));
         // the status line lives just above the input box: look only at the bottom of the screen,
@@ -983,6 +990,11 @@ impl Rt {
         let extra = term::under_box(&rows) - 1;
         let bottom: String = rows.iter().rev().take(10 + extra).copied().collect::<Vec<_>>().join("\n");
         self.work = has(&bottom, working);
+        // the marker of a view scrolled up ends a row over the input box, right-aligned: a row that
+        // only mentions it (weft's own source on an agent working on weft) does not end with it
+        self.scrolled = bottom.lines().any(|l| scrolled.iter().any(|p| !p.is_empty() && l.trim_end().ends_with(p.as_str())));
+        // a key weft pressed shows on a changed screen, which is judged afresh
+        self.bottomed = false;
         // the turn marker sits in the status bar, the last lines: not in what the agent wrote above them
         let bar: String = bottom.lines().take(4 + extra).collect::<Vec<_>>().join("\n");
         // a message waits for the turn to end: it is one

@@ -72,10 +72,33 @@ impl Engine {
         if typing || limited {
             // wait for drive_typing, or for the limit to reset (`tick_limits`)
         } else if armed && !finished && finish == Finish::Idle && !attn && !reading && quiet >= fin_d && (has_cur || !has_q) {
-            self.on_silence(id, has_q);
+            if !self.bring_down(id, &agent, now) {
+                self.on_silence(id, has_q);
+            }
         } else if has_q && !attn && can_type && (finish == Finish::Exit || (!has_cur && (finished || !armed || next == Status::Idle))) {
             self.pump(id);
         }
+    }
+
+    /// The person scrolled the agent's own view up (the wheel on its card's terminal) and it stayed
+    /// there when the turn ended: its last lines, the status line with them, are out of sight, and
+    /// what the screen shows is an older part of the transcript (rubbermetrics-website n1043,
+    /// 2026-11-25: weft asked for the status line the agent had just given). Before the silence is
+    /// judged the view is brought down, once, and the judgment waits for the screen that shows. Only
+    /// then: a person reading a card that rests, or that waits for them, is left where they are. A
+    /// row that only looks like the marker costs one key and one more quiet spell.
+    fn bring_down(&mut self, id: &str, agent: &str, now: Instant) -> bool {
+        let key = self.cfg.agents.get(agent).map(|a| a.bottom_key.clone()).unwrap_or_default();
+        let Some(rt) = self.rt.get_mut(id) else { return false };
+        if !rt.scrolled || rt.bottomed || key.is_empty() {
+            return false;
+        }
+        if let (Some(pane), Some(t)) = (rt.pane.as_deref(), self.tmux.as_ref()) {
+            t.send_key(pane, &key);
+        }
+        rt.bottomed = true;
+        rt.last_change = now;
+        true
     }
 
     /// The screen has been quiet as long as this step needs. Silence alone is not an answer: an agent

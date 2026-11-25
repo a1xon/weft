@@ -492,6 +492,13 @@ pub struct AgentCfg {
     /// there, the agent is taken to be where it was, in a turn or not.
     #[serde(default)]
     pub hints: Vec<String>,
+    /// The end of the row a CLI puts over its input box while its own view of the transcript stands
+    /// scrolled up (Claude Code: "Jump to bottom (ctrl+End) ↓", "1 new message (ctrl+End) ↓"), and
+    /// the key that brings that view down. What the agent wrote last is out of sight then.
+    #[serde(default)]
+    pub scrolled: Vec<String>,
+    #[serde(default)]
+    pub bottom_key: String,
     /// Screen substrings (any case) that mean the CLI ran into its usage limit: the agent sleeps
     /// until the time the same lines name, then carries on (see engine/limits.rs).
     #[serde(default)]
@@ -709,6 +716,10 @@ fn default_agents() -> BTreeMap<String, AgentCfg> {
             queued: strings(&["Press up to edit queued messages"]),
             // for some seconds after a paste the footer reads only this, "esc to interrupt" is gone
             hints: strings(&["paste again to expand"]),
+            // a person scrolled its view up (the wheel on a card's terminal): the view stays there,
+            // the turn's last lines with it out of sight. Ctrl+End brings it down (2.1.332)
+            scrolled: strings(&["(ctrl+End) \u{2193}", "(ctrl+End)"]),
+            bottom_key: "C-End".into(),
             // "You've hit your session limit · resets 3pm (Europe/Berlin)" (not the fast-mode one:
             // that only slows it down)
             limits: strings(&["you've hit your", "usage limit reached", "reached your weekly usage limit"]),
