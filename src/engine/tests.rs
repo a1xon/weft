@@ -3120,6 +3120,104 @@ fn the_head_of_an_answer_longer_than_the_window_reaches_the_next_step() {
 }
 
 #[test]
+fn a_result_read_off_the_screen_is_the_last_message_and_a_view_scrolled_up_adds_nothing() {
+    // rubbermetrics-website n1091 (2026-11-27): a result weft read off Claude Code's screen began with
+    // "Running 1 shell command…", the tools of the whole turn, and rows of the view the person had
+    // scrolled up ("… Jump to bottom (ctrl+End) ↓ …"); the agent's last message was at its very end
+    let mut e = engine();
+    alive_agent(&mut e, "a", "agent");
+    {
+        let r = e.rt.get_mut("a").unwrap();
+        r.armed = true;
+        r.painted = true;
+        r.cur = Some(Step { rule: true, ..Step::new("check the strings".into(), vec!["an earlier line".into()]) });
+    }
+    // Claude Code's markers: a message's bright white, a tool's green
+    let msg = |s: &str| format!("\x1b[97m\u{25cf}\x1b[39m {s}");
+    let tool = |s: &str| format!("\x1b[92m\u{25cf}\x1b[39m {s}");
+    show(&mut e, "a", &[msg("Reading the locale files first."), tool("Bash(ls i18n)"), "  \u{23bf}  de en ko".into()]);
+    e.rt.get_mut("a").unwrap().scrolled = true;
+    show(&mut e, "a", &["  - If the call fails with UNAVAILABLE    Jump to bottom (ctrl+End) \u{2193}".into(), "  older words".into()]);
+    e.rt.get_mut("a").unwrap().scrolled = false;
+    let fin = [
+        tool("Bash(ls i18n)"),
+        "  \u{23bf}  de en ko".into(),
+        "  Searched for 1 pattern, ran 4 shell commands".into(),
+        msg("All strings are checked."),
+        "  - de: 12 fixed".into(),
+        "  - ko: 3 fixed".into(),
+        "".into(),
+        "  STATUS: DONE".into(),
+    ];
+    show(&mut e, "a", &fin);
+    let acc = e.rt["a"].cur.as_ref().unwrap().acc.join("\n");
+    assert!(!acc.contains("ctrl+End") && !acc.contains("older words"), "a frame of the view scrolled up is left out: {acc:?}");
+    e.step_done("a", true, None, How::Quiet);
+    assert_eq!(e.rt["a"].output.as_deref(), Some("All strings are checked.\n- de: 12 fixed\n- ko: 3 fixed"));
+    assert!(!e.rt["a"].out_read, "its last message reads from its start, like a report");
+}
+
+#[test]
+fn a_tool_row_redrawn_in_place_does_not_stop_the_answer_being_collected() {
+    // Claude Code 2.1.332 folds a tool into one dim row and rewrites it when it is done ("Running 1 shell
+    // command…" -> "Read 1 file"): the next frame no longer fitted over the rows collected, every frame
+    // after it was left out, and a 45-item answer kept only the items on its last screen
+    let mut e = engine();
+    alive_agent(&mut e, "a", "agent");
+    let mcp = "\u{26a0} 1 MCP server needs authentication \u{b7} run /mcp".to_string();
+    {
+        let r = e.rt.get_mut("a").unwrap();
+        r.armed = true;
+        r.painted = true;
+        r.cur = Some(Step { rule: true, ..Step::new("list improvements".into(), vec![mcp.clone()]) });
+    }
+    let dim = |s: &str| format!("\x1b[2m  {s}\x1b[0m");
+    show(&mut e, "a", &[mcp.clone(), "".into(), dim("Running 1 shell command\u{2026}")]);
+    let mut items: Vec<String> = (1..=20).map(|i| format!("  {i}. improvement number {i}")).collect();
+    items[0] = format!("\x1b[97m\u{25cf}\x1b[39m 1. improvement number 1");
+    show(&mut e, "a", &[mcp.clone(), "".into(), dim("Read 1 file"), "".into(), items[0].clone(), items[1].clone()]);
+    items.push("  STATUS: DONE".into());
+    // a window of six rows following the list as it is written
+    for end in 6..=items.len() {
+        show(&mut e, "a", &items[end - 6..end]);
+    }
+    e.step_done("a", true, None, How::Quiet);
+    let out = e.rt["a"].output.clone().unwrap();
+    assert!(out.starts_with("1. improvement number 1\n2. improvement"), "the head is there: {out:?}");
+    assert!(out.ends_with("20. improvement number 20") && out.lines().count() == 20, "{out:?}");
+}
+
+#[test]
+fn a_request_answered_to_a_gate_leaves_what_the_result_answers() {
+    // the reader of every committed card showed weft's commit request above the person's task's result
+    let mut e = engine();
+    alive_agent(&mut e, "a", "slug");
+    e.flow.nodes.iter_mut().find(|n| n.id == "a").unwrap().agent = "claude".into();
+    {
+        let r = e.rt.get_mut("a").unwrap();
+        r.asked = "Fix the slugify function so the tests pass".into();
+        r.output = Some("slugify now lowercases.".into());
+        r.armed = true;
+        r.finished = true;
+        r.painted = true;
+        r.pane = Some("%1".into());
+    }
+    git_node(&mut e, "c", "commit", "commit");
+    e.flow.nodes.iter_mut().find(|n| n.id == "c").unwrap().draft = false;
+    link(&mut e, "e1", "a", "c", On::Done);
+    e.git_arrival("c", "e1", "a", "slug", true, "slugify now lowercases.");
+    let (t, _typed) = Tmux::sink();
+    e.tmux = Some(t);
+    e.eval("a", Instant::now() + Duration::from_secs(30));
+    e.tmux = None;
+    let r = &e.rt["a"];
+    assert!(r.cur.as_ref().is_some_and(|c| c.prompt.contains("Commit the work you just did")), "the request went in");
+    assert_eq!(r.reply_to.as_deref(), Some("c"));
+    assert_eq!(r.asked, "Fix the slugify function so the tests pass");
+    assert_eq!(e.cmd_result("a".into())["asked"], "Fix the slugify function so the tests pass");
+}
+
+#[test]
 fn a_step_whose_result_nobody_takes_is_read_from_the_last_screen_only() {
     let mut e = engine();
     alive_agent(&mut e, "a", "agent");

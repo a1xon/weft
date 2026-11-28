@@ -138,30 +138,55 @@ pub(super) struct Step {
     /// screen at the end. Rows `base..` are the answer.
     pub(super) acc: Vec<String>,
     pub(super) base: usize,
+    /// The rows the frames showed one of the agent's messages begin on (see `term::message_starts`):
+    /// what is read off the screen is its last message, not the tools it ran on the way.
+    pub(super) starts: Vec<String>,
+    /// `acc` holds what was on the screen when the step began (rows `..base`)
+    pub(super) seeded: bool,
 }
 
 /// Rows of an answer that are kept: far more than anything an agent writes, so that a program that
 /// redraws its whole history in a loop cannot grow the state without bound.
 const MAX_ACC: usize = 4000;
+/// Message beginnings a step remembers, newest kept.
+const MAX_STARTS: usize = 400;
 
 impl Step {
     pub(super) fn new(prompt: String, before: Vec<String>) -> Step {
         Step { prompt, before, ..Step::default() }
     }
 
-    /// The screen changed: lay its rows over the answer so far (see `term::merge_frame`).
-    pub(super) fn see(&mut self, screen_rows: &[String], chrome: &[String]) {
+    /// The screen changed: lay its rows (`term::frame_rows`) over the answer so far (see
+    /// `term::merge_frame`). `prev` is the screen before, read the same way: what was on it when the
+    /// step began, which is not the answer (none: the lines the step began with).
+    pub(super) fn see(&mut self, screen_rows: &[String], prev: &[String], chrome: &[String]) {
         let typed = self.typed();
-        if self.acc.is_empty() {
-            self.acc = term::response_rows(&self.before, &typed, chrome);
+        // (a step saved by an older build has its rows, and no mark)
+        if !self.seeded && self.acc.is_empty() {
+            let seed = if prev.iter().any(|r| !r.trim().is_empty()) { prev } else { &self.before };
+            self.acc = term::response_rows(seed, &typed, chrome);
             self.base = self.acc.len();
         }
+        self.seeded = true;
         let frame = term::response_rows(screen_rows, &typed, chrome);
         term::merge_frame(&mut self.acc, &frame);
         if self.acc.len() > MAX_ACC {
             let cut = self.acc.len() - MAX_ACC;
             self.acc.drain(..cut);
             self.base = self.base.saturating_sub(cut);
+        }
+    }
+
+    /// Rows a frame showed a message of the agent begin on (see `term::message_starts`).
+    pub(super) fn note_starts(&mut self, starts: Vec<String>) {
+        for s in starts {
+            if !self.starts.contains(&s) {
+                self.starts.push(s);
+            }
+        }
+        if self.starts.len() > MAX_STARTS {
+            let cut = self.starts.len() - MAX_STARTS;
+            self.starts.drain(..cut);
         }
     }
 
@@ -395,6 +420,9 @@ pub(super) struct Rt {
     /// pressed the key that brings it down since the screen last changed (see `Engine::bring_down`)
     pub(super) scrolled: bool,
     pub(super) bottomed: bool,
+    /// the last screen's rows as a step's answer is collected from them (`term::frame_rows`): what
+    /// was on it when a step began
+    pub(super) frame: Vec<String>,
     /// when the text on the screen last changed (a hold on a busy agent does not count)
     pub(super) screen_changed: Instant,
     /// tmux was asked what the pane really shows while the screen sat unchanged under a turn marker
@@ -779,6 +807,7 @@ impl Rt {
             queued: false,
             scrolled: false,
             bottomed: false,
+            frame: Vec::new(),
             screen_changed: Instant::now(),
             verified: None,
             status: Status::New,
@@ -990,9 +1019,10 @@ impl Rt {
         let extra = term::under_box(&rows) - 1;
         let bottom: String = rows.iter().rev().take(10 + extra).copied().collect::<Vec<_>>().join("\n");
         self.work = has(&bottom, working);
-        // the marker of a view scrolled up ends a row over the input box, right-aligned: a row that
-        // only mentions it (weft's own source on an agent working on weft) does not end with it
-        self.scrolled = bottom.lines().any(|l| scrolled.iter().any(|p| !p.is_empty() && l.trim_end().ends_with(p.as_str())));
+        // the marker of a view scrolled up: a label over the row above the input box, which may hold
+        // words of the answer (see `term::scroll_marked`). Taken for the end of a row only, it was missed
+        // there, and its frames went into results
+        self.scrolled = term::scroll_marked(self.parser.screen(), scrolled, 10 + extra);
         // a key weft pressed shows on a changed screen, which is judged afresh
         self.bottomed = false;
         // the turn marker sits in the status bar, the last lines: not in what the agent wrote above them
@@ -1012,13 +1042,22 @@ impl Rt {
 
     /// The screen changed under a step whose result a flow takes: lay it over the answer so far.
     pub(super) fn accumulate(&mut self, chrome: &[String]) {
+        // A view the person scrolled up (the wheel on the card's terminal) shows an older part of the
+        // conversation, with the marker of a scrolled view over its input box: laid over the answer it
+        // put the prompt's echo and "Jump to bottom (ctrl+End) ↓" rows into results
+        // (rubbermetrics-website n1091, 2026-11-27). The frames once it is down again carry on.
+        if self.scrolled {
+            return;
+        }
+        let rows = term::frame_rows(self.parser.screen());
+        let prev = std::mem::replace(&mut self.frame, rows.clone());
         if !self.cur.as_ref().is_some_and(|c| c.rule || c.expect_signal) {
             return;
         }
-        let (_, cols) = self.parser.screen().size();
-        let rows: Vec<String> = self.parser.screen().rows(0, cols).map(|r| r.trim_end().to_string()).collect();
+        let starts = term::message_starts(self.parser.screen());
         if let Some(c) = self.cur.as_mut() {
-            c.see(&rows, chrome);
+            c.see(&rows, &prev, chrome);
+            c.note_starts(starts);
         }
     }
 

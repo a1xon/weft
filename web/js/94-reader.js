@@ -99,7 +99,10 @@ async function updateReaderLive(force) {
   RD.text = r.text || '';
   if (RD.text !== was) RD.sent = null;   // a new answer asks its own questions
   copy.disabled = pass.disabled = next.disabled = !RD.text;
-  const steps = (r.steps || []).slice(0, -1);
+  // every step but the one that is the result: weft's own requests after it (commit this) answer
+  // the gate that asked and leave the result as it was, so the last step is not always the result
+  const all = r.steps || [], at = all.map(s => s.text).lastIndexOf(RD.text);
+  const steps = at < 0 ? all : all.filter((_, i) => i !== at), later = at >= 0 && at < all.length - 1;
   const keep = body.scrollTop;
   // a report that waits for answers is the text; what an ISSUE asks stands above the answer before it
   const rt2 = S.rt.get(id) || {}, issue = rt2.issue && !rt2.report ? rt2.issue : '';

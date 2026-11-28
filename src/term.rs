@@ -458,6 +458,130 @@ fn is_table_rule(t: &str) -> bool {
     t.chars().any(|c| "┌┐└┘├┤┬┴┼".contains(c)) && t.chars().all(|c| BORDER.contains(c))
 }
 
+/// The rows of `screen` where one of the agent's own messages begins, as [`message_key`] reads them.
+/// Claude Code puts the same marker at column 0 before every message it writes and every tool it
+/// runs, and tells them apart by colour only: a message's is the theme's text colour (white on a
+/// dark theme, black on a light one), a tool's is green when it went well, red when it failed, and
+/// dim grey while it runs. (Codex's `•` is not looked at: its answers are read as they were.)
+pub fn message_starts(screen: &Screen) -> Vec<String> {
+    let (_, cols) = screen.size();
+    screen
+        .rows(0, cols)
+        .enumerate()
+        .filter(|(r, _)| {
+            screen.cell(*r as u16, 0).is_some_and(|c| matches!(c.contents(), "●" | "⏺") && !c.dim() && text_colour(c.fgcolor()))
+        })
+        .map(|(_, row)| message_key(&row))
+        .filter(|k| !k.is_empty())
+        .collect()
+}
+
+/// The rows of `screen`, with what is plainly not the agent's words left blank, read off the cells:
+/// a tool's block (Claude Code's marker at column 0 in a tool's colour, see [`message_starts`], and
+/// the rows under it up to the next row with something at column 0), a message of the person's
+/// (`❯` and the rows under it: the prompt, the input box), and a row whose first glyph is dim (a
+/// group of tools folded into one row, a tool's output under `⎿`, a hint). Claude Code redraws those
+/// in place while it works ("Running 1 shell command…" turns into "Read 1 file", a running tool's
+/// rows fold away), and a frame laid over the answer so far (see [`merge_frame`]) no longer fitted
+/// where it had changed: the rows collected stopped there, and the head of a long answer was lost.
+pub fn frame_rows(screen: &Screen) -> Vec<String> {
+    let (_, cols) = screen.size();
+    let shown = |c: &&vt100::Cell| !c.contents().trim().is_empty();
+    let mut skip = false;
+    screen
+        .rows(0, cols)
+        .enumerate()
+        .map(|(r, row)| {
+            let r = r as u16;
+            if let Some(c) = screen.cell(r, 0).filter(shown) {
+                skip = match c.contents() {
+                    "●" | "⏺" => c.dim() || !text_colour(c.fgcolor()),
+                    "❯" => true,
+                    _ => false,
+                };
+            }
+            let dim = (0..cols).find_map(|k| screen.cell(r, k).filter(shown)).is_some_and(|c| c.dim() && !BORDER.contains(c.contents()));
+            if skip || dim {
+                String::new()
+            } else {
+                row.trim_end().to_string()
+            }
+        })
+        .collect()
+}
+
+/// Does the screen show the marker of a view scrolled up (`patterns`, `AgentCfg::scrolled`) in one of
+/// its last `rows` rows with words? Claude Code draws it as a short highlighted label over the row
+/// above its input box: at the end of an empty row, or over the middle of a row of the answer ("11.
+/// slugify should not lowercase before Jump to bottom (ctrl+End) ↓  logic in one order."). A row
+/// that only mentions it (weft's own source, on an agent working on weft) has neither.
+pub fn scroll_marked(screen: &Screen, patterns: &[String], rows: usize) -> bool {
+    let (n, cols) = screen.size();
+    let texts: Vec<String> = screen.rows(0, cols).collect();
+    let pats: Vec<&str> = patterns.iter().map(|p| p.trim()).filter(|p| !p.is_empty()).collect();
+    (0..n).rev().filter(|&r| !texts[r as usize].trim().is_empty()).take(rows).any(|r| {
+        let text = &texts[r as usize];
+        if pats.iter().any(|p| text.trim_end().ends_with(p)) {
+            return true;
+        }
+        // the highlighted runs of the row: a label is short, a highlighted line of a diff is not
+        let mut run = String::new();
+        let mut found = false;
+        for k in 0..=cols {
+            match screen.cell(r, k).filter(|c| c.bgcolor() != Color::Default) {
+                Some(c) => run.push_str(if c.has_contents() { c.contents() } else { " " }),
+                None => {
+                    found |= run.chars().count() <= 48 && pats.iter().any(|p| run.contains(p));
+                    run.clear();
+                }
+            }
+        }
+        found
+    })
+}
+
+/// The colour a theme writes text in: the terminal's own, black, white, or a grey close to either
+/// (a grey halfway is what a running tool is drawn in).
+fn text_colour(c: Color) -> bool {
+    let (r, g, b) = match c {
+        Color::Default | Color::Idx(0 | 15) => return true,
+        Color::Idx(n) if n < 16 => return false,
+        Color::Idx(n) => xterm256(n),
+        Color::Rgb(r, g, b) => (r, g, b),
+    };
+    let (hi, lo) = (r.max(g).max(b), r.min(g).min(b));
+    hi - lo < 24 && (lo >= 200 || hi <= 60)
+}
+
+/// A row as it is compared with the rows that begin a message: its marker, indent and spacing aside.
+pub fn message_key(row: &str) -> String {
+    row.trim_start_matches(|c: char| "●⏺ \u{a0}".contains(c)).split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// The agent's last message in `text`, an answer read off its screen, from the row where it begins
+/// (`starts`, see [`message_starts`]): the tools it ran on the way and what it said between them are
+/// its work, not its result, which is that last message. A last message of a line or two ("Saved
+/// to memory; the summary above stands.") brings the one before it along. None when no message
+/// begins in `text`.
+pub fn last_message(text: &str, starts: &[String]) -> Option<String> {
+    let lines: Vec<&str> = text.lines().collect();
+    let begins: Vec<usize> = (0..lines.len())
+        .filter(|&i| {
+            let k = message_key(lines[i]);
+            !k.is_empty() && starts.contains(&k)
+        })
+        .collect();
+    let said = |from: usize| lines[from..].iter().map(|l| l.trim()).filter(|l| !l.is_empty() && !l.starts_with("STATUS:")).count();
+    let mut from = *begins.last()?;
+    for &b in begins.iter().rev().skip(1) {
+        if said(from) >= 3 {
+            break;
+        }
+        from = b;
+    }
+    Some(dedent(lines[from..].join("\n").trim_matches('\n')))
+}
+
 /// `text` without the indent all its lines share (an agent indents its whole answer under its
 /// message marker); deeper indents stay, blank lines too.
 pub fn dedent(text: &str) -> String {
@@ -662,6 +786,57 @@ mod tests {
         let mut p = Parser::new(14, 60, 100);
         p.process(text.replace('\n', "\r\n").as_bytes());
         p
+    }
+
+    #[test]
+    fn the_last_message_of_a_turn_is_its_result_and_the_tools_on_the_way_are_not() {
+        // Claude Code 2.1.332, theme dark-ansi: a message's marker is bright white, a tool's green
+        // when done and dim while it runs; a group of tools folded into one row has none
+        let p = screen_of(
+            "\x1b[97m\u{25cf}\x1b[39m Reading the locale files first.\n\
+             \x1b[92m\u{25cf}\x1b[39m \x1b[1mUpdate\x1b[0m(i18n/de.json)\n\
+             \x1b[2m\x1b[37m  \u{23bf}  \x1b[0mAdded 1 line, removed 1 line\n\
+             \x1b[2m\x1b[37m  Searched for 1 pattern, ran 4 shell commands\x1b[0m\n\
+             \x1b[2m\x1b[37m\u{25cf}\x1b[0m Recording the decision in memory\n\
+             \x1b[38;2;255;255;255m\u{25cf}\x1b[39m All strings are checked.\n\
+             \x1b[38;2;78;186;101m\u{25cf}\x1b[39m Bash(git status)\n  - de: 12 fixed",
+        );
+        let starts = message_starts(p.screen());
+        assert_eq!(starts, vec!["Reading the locale files first.".to_string(), "All strings are checked.".to_string()]);
+
+        let text = "Reading the locale files first.\n\n  \u{23bf}  Added 1 line\n  Searched for 1 pattern\n\n\
+                    All strings are checked.\n- de: 12 fixed\n- ko: 3 fixed\n\nSTATUS: DONE";
+        assert_eq!(last_message(text, &starts).as_deref(), Some("All strings are checked.\n- de: 12 fixed\n- ko: 3 fixed\n\nSTATUS: DONE"));
+        // a last message of a line ("see above") brings the one before it along
+        let short = "Here is the report.\nline two\nline three\n  Ran 1 shell command\nSaved; the report above stands.\nSTATUS: DONE";
+        let starts = vec!["Here is the report.".to_string(), "Saved; the report above stands.".to_string()];
+        assert!(last_message(short, &starts).unwrap().starts_with("Here is the report."));
+        assert_eq!(last_message("no message begins here", &starts), None);
+    }
+
+    #[test]
+    fn a_frame_leaves_out_tools_and_the_persons_messages_and_a_scroll_label_is_seen_over_words() {
+        let p = screen_of(
+            "\u{276f} check the strings\n  and the rules below\n\
+             \x1b[2m\x1b[37m\u{25cf}\x1b[0m Printing slug.py\n\x1b[2m  \u{23bf}  $ cat slug.py\x1b[0m\n\
+             \x1b[97m\u{25cf}\x1b[39m 1. collapse dashes\n  2. strip dashes\n\x1b[2m  Read \x1b[0;1m1\x1b[0;2m file\x1b[0m\n\
+             \x1b[2m  \u{250c}\u{2500}\u{2510}\x1b[0m\n\x1b[92m\u{25cf}\x1b[39m Update(slug.py)\n     + a diff row",
+        );
+        let kept: Vec<String> = frame_rows(p.screen()).into_iter().filter(|r| !r.is_empty()).collect();
+        assert_eq!(kept, v(&["\u{25cf} 1. collapse dashes", "  2. strip dashes", "  \u{250c}\u{2500}\u{2510}"]));
+
+        let pats = v(&["(ctrl+End) \u{2193}", "(ctrl+End)"]);
+        // Claude Code 2.1.332 draws the label over the last row of the answer when that row has words
+        let over = screen_of("  11. do not lowercase\x1b[97;100m Jump to bottom (ctrl+End) \u{2193} \x1b[39;49m logic.\n\u{276f}");
+        assert!(scroll_marked(over.screen(), &pats, 10));
+        let alone = screen_of("  - a list item\n                        \x1b[100m 1 new message (ctrl+End) \u{2193} \x1b[49m\n\u{276f}");
+        assert!(scroll_marked(alone.screen(), &pats, 10));
+        let mention = screen_of("  The label reads \"Jump to bottom (ctrl+End) \u{2193}\" in the source.\n\u{276f}");
+        assert!(!scroll_marked(mention.screen(), &pats, 10), "words that only mention it");
+        let diff = screen_of(
+            "\x1b[42m+ const MARK: &str = \"Jump to bottom (ctrl+End) \u{2193}\"; // the label over the input box\x1b[49m\n\u{276f}",
+        );
+        assert!(!scroll_marked(diff.screen(), &pats, 10), "a highlighted line of a diff");
     }
 
     #[test]

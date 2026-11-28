@@ -1,6 +1,7 @@
 // The result on a card: small and close like the live peek, the reader's formatting, the result / live
-// switch covering none of it. A report reads from its start; a result weft only read off the screen (no
-// report) from its end, and while the terminal is still there the card shows that instead.
+// switch covering none of it. A report reads from its start, and so does an agent's last message read
+// off its screen; any other result weft only read off the screen from its end, and while the terminal
+// is still there the card shows that instead.
 const { chromium } = require(process.env.PLAYWRIGHT);
 const fs = require('fs');
 const W = process.env.SANDBOX;
@@ -62,11 +63,16 @@ const REPORT = [
   ok(covered === 0, 'the result / live switch covers none of its text (' + covered + ' boxes under it)');
   await p.screenshot({ path: W + '/result-report.png', clip: await card('n1').boundingBox() });
 
-  // --- no report: an agent never told about `weft done` goes quiet, its result is read off the screen
+  // --- no report: an agent never told about `weft done` goes quiet, its result is read off the screen:
+  // its last message (the tool it ran on the way is not part of it), which reads from its start
   await p.evaluate(() => send('node_add', { node: { name: 'quiet', agent: 'claude', prompt: 'Look at the slug function and tell me what is wrong.', addenda: [], x: 900, y: 200 }, run: true }));
   ok(await waitFor(async () => (await rt('n2')).status === 'done', 60000), 'the quiet one is done');
   const r2 = await rt('n2');
-  ok(r2.out_read === true && !!(r2.out || '').trim(), 'its result was read off its screen (' + (r2.out || '').slice(-60).replace(/\n/g, ' | ') + ')');
+  ok(r2.out_read === false && /^Here is my analysis/.test(r2.out || '') && !/Read\(|STATUS/.test(r2.out), 'its result is its last message, read off its screen (' + (r2.out || '').slice(0, 60).replace(/\n/g, ' | ') + ')');
+  ok(await card('n2').locator('.ans').isVisible() && await card('n2').locator('.live').isHidden() && !(await card('n2').locator('.ans').getAttribute('class')).includes('tail'), 'the card shows it from its start, not the terminal');
+  // a result read off a screen where no message of the agent begins (not Claude Code's markers): its end
+  // counts, and while the terminal is there the card shows that
+  await p.evaluate(() => { const r = S.rt.get('n2'); S.rt.set('n2', { ...r, out_read: true }); S.lens.delete('n2'); renderNode('n2'); });
   ok(await card('n2').locator('.live').isVisible() && await card('n2').locator('.ans').isHidden(), 'and while its terminal is there, the card shows that');
   await card('n2').locator('.lt', { hasText: 'result' }).click();
   const tail = card('n2').locator('.ans');

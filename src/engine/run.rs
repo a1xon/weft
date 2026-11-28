@@ -375,6 +375,8 @@ impl Engine {
                 }
             };
             let out = tail_bytes(&out, 60_000).to_string();
+            // (the agent's last message, read off its screen, reads from its start like a report)
+            let read = read && !cur.as_ref().is_some_and(|c| opens_message(&rt.parser, c, &out));
             rt.steps.push(StepRec { prompt, text: out.clone(), ok });
             if rt.steps.len() > 12 {
                 rt.steps.remove(0);
@@ -587,7 +589,12 @@ impl Engine {
             rt.briefed = true;
         }
         rt.ruled |= rule;
-        rt.asked = item.shown.clone();
+        // what its result answers: a request whose answer goes to a gate (commit this, a screenshot)
+        // leaves the result as it was, and the question with it. Before, every committed card's reader
+        // put weft's commit request above the result of the person's task.
+        if rt.reply_to.is_none() {
+            rt.asked = item.shown.clone();
+        }
         rt.armed = true;
         rt.finished = false;
         rt.attn = false;
@@ -790,12 +797,34 @@ impl Engine {
 /// What the agent said in step `c`. While the echo of what was typed is still on the screen, the
 /// whole answer is there as the agent left it. Once it scrolled away, the rows that left the window
 /// are only in the frames collected on the way (see `Step::rebuilt`).
+/// Of all that, its last message (see `term::last_message`): the tools it ran on the way, its notes
+/// between them, a message the person typed in meanwhile are what the live view showed, not its result.
 fn answer_in(parser: &mut vt100::Parser, c: &Step, chrome: &[String]) -> Option<String> {
-    let tail = new_since(parser, &c.before, &c.typed(), chrome);
+    let starts = starts_of(parser, c);
+    let last = |t: String| term::last_message(&t, &starts).unwrap_or(t);
+    let tail = new_since(parser, &c.before, &c.typed(), chrome).map(last);
     if c.echoed_in(&term::lines(parser)) {
         return tail;
     }
-    c.rebuilt(tail.as_deref()).or(tail)
+    // (the frames hold no tools: the screen's last message is what they are measured against)
+    c.rebuilt(tail.as_deref()).map(last).or(tail)
+}
+
+/// Every row a message of the agent was seen to begin on in step `c`: in its frames, and on the screen now.
+fn starts_of(parser: &vt100::Parser, c: &Step) -> Vec<String> {
+    let mut all = c.starts.clone();
+    for k in term::message_starts(parser.screen()) {
+        if !all.contains(&k) {
+            all.push(k);
+        }
+    }
+    all
+}
+
+/// Does `text`, read off the screen in step `c`, begin where a message of the agent begins? Then it
+/// is that message and reads from its start, like a report; else its end is what counts.
+fn opens_message(parser: &vt100::Parser, c: &Step, text: &str) -> bool {
+    text.lines().find(|l| !l.trim().is_empty()).is_some_and(|l| starts_of(parser, c).contains(&term::message_key(l)))
 }
 
 /// What the agent said since `before`, without the echo of what was typed to it. `None` when

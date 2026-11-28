@@ -69,7 +69,7 @@ Every card is one agent (one tmux window). What you can do, without a menu:
 | drag a card's bottom-right corner | resize it: a taller card shows more rows of its terminal; double-click the corner for the default size |
 | the wheel in an open terminal | scroll back: an agent that reads the mouse (Claude Code) scrolls its own transcript, anything else weft's history; *jump to latest* goes back down |
 | `Shift+Enter` in an open Claude Code terminal | a new line in the message, as in weft's boxes (sent as `Esc`+`Enter`: tmux sends a plain `Enter` for it, which sends the message) |
-| *result* / *live* in a card's corner | what the card shows: its terminal (*live*) while it works, its **result** once it is done, small and laid out as the reader lays it out. A report (`weft done`) is shown from its start; a result weft only read off the screen because the agent handed none in is shown from its end, and as *live* while its terminal is still there. A resting agent has no terminal, so its card has no switch |
+| *result* / *live* in a card's corner | what the card shows: its terminal (*live*) while it works, its **result** once it is done, small and laid out as the reader lays it out. A report (`weft done`) is shown from its start, and so is the agent's last message when weft read it off the screen; any other result weft only read off the screen is shown from its end, and as *live* while its terminal is still there. A resting agent has no terminal, so its card has no switch |
 | click a card's answer, or `R` | the whole **result**, full size and laid out as the agent's terminal showed it: indents and tables kept (a markdown table from `weft done` is drawn as a table), long lines wrapped under their own indent; `+`/`-` text size, `Esc` back. `weft result <node>` prints the same text in your terminal. The prompt bar stays over it, aimed at that card: start typing (or `Enter`) to answer, `Esc` in the bar goes back to reading and keeps the text. A report that still asks you something ([below](#done-but-still-asking)) has a violet line beside each question and quick answers (`yes`/`no` or the options it gave, *do it*, *you decide*, *skip*, *answer…* to write your own) that put `> question` + answer into the bar; nothing is sent before `ctrl+enter`, *skip all* lets it go on as it is, and the reader then shows the next answer when it is in |
 | click a step in a card's *steps* bar | what that step changed, as a diff; **undo this step** or **rewind to before it** puts its files back (below) |
 | marquee or shift-click, then `G` | gather several results into one agent |
@@ -755,7 +755,13 @@ The message is read from the screen. Claude Code keeps its own history on the al
 shows only the last rows of it, so while a step runs weft lays each frame of the screen over the
 answer so far (rows the frames share are matched, a line that is still being written is taken in
 place): a long answer arrives whole, head included. What the window still shows from before the
-prompt (the end of the last answer, with whatever it asked there) is not part of this one.
+prompt (the end of the last answer, with whatever it asked there) is not part of this one. Nor is
+what Claude Code shows of its tools (it redraws them in place while it works), a message of yours, or
+a frame of the view you scrolled up on its card (the label *Jump to bottom (ctrl+End)* says so): the
+result is the agent's **last message**, from the row it begins on (Claude Code marks a message in
+the text colour, a tool in green, red or dim grey). A last message of a line or two ("the summary
+above stands") brings the one before it along. What it wrote while you kept its view scrolled up is
+on no screen weft saw, and is a gap in the result.
 
 It is plain text on the screen, so it needs no tool, no shell, no permission and no particular CLI:
 claude, codex, agy or anything with a prompt, in any permission mode. It costs one instruction in

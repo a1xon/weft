@@ -32,7 +32,8 @@ impl Engine {
         // (what comes back for an older reading is dropped)
         let ticket = now_ms().max(c.reading + 1);
         c.reading = ticket;
-        let req = words::asks_request(text, &rt.asked, issue);
+        // (a request whose answer goes to a gate is not in `asked`, which stays with the card's result)
+        let req = words::asks_request(text, if rt.reply_to.is_some() { &c.prompt } else { &rt.asked }, issue);
         let (tx, id, text) = (self.tx.clone(), id.to_string(), text.to_string());
         tokio::spawn(async move {
             let asks = run_oneshot(&cmd, "WEFT_ASKS_REQ", &req, TIMEOUT).await.and_then(|out| asks::read(&out, &text));
