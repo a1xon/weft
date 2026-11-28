@@ -3,7 +3,7 @@
 /* the prompt bar stays over a result (under the terminal), and the text can scroll clear of it */
 #dock.over{z-index:54}
 #reader .win{--bd:var(--cy2);--fill:var(--s1);--c:14px;display:flex;flex-direction:column;width:100%;max-width:1500px;height:100%;
-  filter:drop-shadow(0 0 30px rgba(92,200,255,.16));animation:rise .14s ease-out}
+  animation:rise .14s ease-out}   /* (no glow filter: see the terminal's window, 55-terminal.css) */
 #reader .fh2{flex-wrap:wrap;gap:8px 10px;padding:10px 12px 10px 16px}
 #reader .fh2 .nm{flex:none;max-width:40vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #reader .fh2 .stx{flex:1;min-width:120px}

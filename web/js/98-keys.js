@@ -37,9 +37,9 @@ function shortcuts() {
 
 addEventListener('keydown', e => {
   const t = e.target, tag = (t.tagName || '').toLowerCase();
-  const typing = tag === 'input' || tag === 'textarea' || tag === 'select' || t.id === 'term';
+  const typing = tag === 'input' || tag === 'textarea' || tag === 'select';
   if ((e.key === 'k' || e.key === 'K') && (e.ctrlKey || e.metaKey)) { e.preventDefault(); omniTa.focus(); setPrompt(omniTa, '/'); return; }   // (its input opens the commands)
-  if ((e.key === 'o' || e.key === 'O') && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && t.id !== 'term') { e.preventDefault(); folderKey(); return; }
+  if ((e.key === 'o' || e.key === 'O') && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) { e.preventDefault(); folderKey(); return; }
   if (e.key === 'z' && (e.ctrlKey || e.metaKey) && !typing) { e.preventDefault(); return undo(); }
   if (SB.id && !(typing && e.key !== 'Escape')) {
     if (e.key === 'Escape') return closeShotbox();
@@ -51,7 +51,7 @@ addEventListener('keydown', e => {
     if (NBX.net) return closeNetBox();
     if (menuEl) return closeMenu();
     if (!modal.hidden) { modal.hidden = true; return; }
-    if (!focusEl.hidden && t.id !== 'term') return closeFocus();
+    if (!focusEl.hidden) return closeFocus();   // (only with something over the terminal: its own keys never get here, see 96-terminal.js)
     if (!readerEl.hidden && focusEl.hidden) return closeReader();
     if (pad.open) return padEsc();
     if (S.fly && !typing) return closeFly();

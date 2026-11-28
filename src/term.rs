@@ -105,6 +105,8 @@ fn open_tag(out: &mut String, st: &Style) -> bool {
 
 /// One screen row as compact HTML. `cursor` draws a block cursor at that column.
 pub fn row_html(screen: &Screen, row: u16, cols: u16, cursor: Option<u16>) -> String {
+    // (a cursor on the second half of a wide character is drawn on the character: that half is no cell of its own)
+    let cursor = cursor.map(|c| if c > 0 && screen.cell(row, c).is_some_and(|x| x.is_wide_continuation()) { c - 1 } else { c });
     let mut end = 0u16;
     for c in 0..cols {
         if let Some(cell) = screen.cell(row, c) {
@@ -142,7 +144,8 @@ pub fn row_html(screen: &Screen, row: u16, cols: u16, cursor: Option<u16>) -> St
             if tag_open {
                 out.push_str("</i>");
             }
-            tag_open = open_tag(&mut out, &st);
+            // (the cursor is never faint, whatever it stands on: the suggestion in Claude Code's empty box is)
+            tag_open = open_tag(&mut out, &Style { dim: st.dim && !is_cursor, ..st });
             cur = Some(st);
         }
         let txt = cell.map(|x| x.contents()).unwrap_or("");

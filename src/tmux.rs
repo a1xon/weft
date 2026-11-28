@@ -194,7 +194,8 @@ pub fn valid_key(k: &str) -> bool {
         rest = &rest[2..];
     }
     if rest.chars().count() == 1 {
-        return rest.chars().all(|c| c.is_ascii_alphanumeric());
+        // (`C-_` is "take back what I typed" in Claude Code: the page sends it for ctrl+z)
+        return rest.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
     }
     matches!(
         rest,
@@ -313,7 +314,7 @@ mod tests {
 
     #[test]
     fn only_safe_tokens_reach_the_control_stream() {
-        for k in ["Enter", "C-c", "M-x", "Up", "F5", "a", "C-M-a"] {
+        for k in ["Enter", "C-c", "M-x", "Up", "F5", "a", "C-M-a", "C-_"] {
             assert!(valid_key(k), "{k}");
         }
         for k in ["", "Enter;kill-server", "C-", "a b", "$(x)", "Enter\n", "F13", "%1", "\u{20ac}x", "C-\u{20ac}"] {

@@ -1,6 +1,6 @@
 /* ------------------------------------------------------------------ flyout: attached under the selected card */
 #fly{position:fixed;z-index:40;width:480px;max-height:min(540px,calc(100vh - 150px));display:flex;flex-direction:column;
-  --bd:var(--cy2);--fill:#080c12;--c:12px;filter:drop-shadow(0 16px 36px rgba(0,0,0,.75));animation:rise .12s ease-out}
+  --bd:var(--cy2);--fill:#080c12;--c:12px;animation:rise .12s ease-out}   /* (no shadow filter: its chamfer clipped it away, see 55-terminal.css) */
 .fh{display:flex;align-items:center;gap:0;padding:0 6px 0 8px;border-bottom:1px solid var(--l1);flex:none}
 .fh .ttl{flex:1;min-width:0;padding:8px 0 8px 4px;font:700 calc(14px*var(--fs)) var(--display);letter-spacing:.02em;color:var(--i0);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .tab{padding:9px 10px;font:600 calc(11.5px*var(--fs)) var(--display);letter-spacing:.06em;color:var(--i3);border-bottom:2px solid transparent;margin-bottom:-1px}

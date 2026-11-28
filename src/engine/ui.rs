@@ -230,6 +230,17 @@ impl Engine {
         }
     }
 
+    /// Show every open terminal what its program has drawn since it was last shown. Whatever was
+    /// drawn counts, not only new text: a cursor that moved through the words in the input box
+    /// (←, Home, End) changes no text, and the page kept showing it where it had been.
+    pub(super) fn paint(&mut self) {
+        self.unshown = None;
+        let watchers: Vec<u64> = self.clients.iter().filter(|(_, c)| c.watch.is_some()).map(|(i, _)| *i).collect();
+        for cid in watchers {
+            self.push_screen(cid);
+        }
+    }
+
     /// Send the watched node's screen to one client, only the rows that changed.
     fn push_screen(&mut self, cid: u64) {
         let Some(mut c) = self.clients.remove(&cid) else { return };
@@ -446,5 +457,68 @@ impl Engine {
         self.exit = Some(if end { Exit::End } else { Exit::Keep });
         self.bcast(&json!({"t": "bye", "end": end, "agents": alive.len()}));
         json!({"ok": true, "end": end, "agents": alive.len()})
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::{add, engine};
+    use super::*;
+
+    /// The rows a page was sent for its open terminal since the last look, in order.
+    fn rows(rx: &mut mpsc::Receiver<String>) -> Vec<(u64, String)> {
+        let mut got = Vec::new();
+        while let Ok(m) = rx.try_recv() {
+            let v: Value = serde_json::from_str(&m).unwrap();
+            if v["t"] != "scr" {
+                continue;
+            }
+            for r in v["rowsd"].as_array().unwrap() {
+                got.push((r[0].as_u64().unwrap(), r[1].as_str().unwrap().to_string()));
+            }
+        }
+        got
+    }
+
+    #[test]
+    fn an_open_terminal_is_shown_what_was_drawn_without_the_tick_also_a_cursor_that_only_moved() {
+        let mut e = engine();
+        add(&mut e, "n1", "a", "x");
+        e.panes.insert("%1".into(), "n1".into());
+        let (tx, mut rx) = mpsc::channel(64);
+        e.clients.insert(7, Client { tx, watch: None });
+        let out = |e: &mut Engine, s: &str| e.on_tmux(TEv::Output { pane: "%1".into(), data: s.as_bytes().to_vec() });
+        out(&mut e, "\x1b[5;1H> hello");
+        assert!(e.unshown.is_none(), "nobody has it open: nothing is owed to anyone");
+        e.cmd_watch(Some(7), Some("n1".into()));
+        assert!(rows(&mut rx).contains(&(4, "&gt; hello<b class=\"cur\"> </b>".to_string())), "opening it shows the screen and its cursor");
+        // ← twice, as Claude Code draws it: the cursor goes off, moves, comes back; no letter changes
+        out(&mut e, "\x1b[?25l\x1b[5;6H\x1b[?25h");
+        let (first, last) = e.unshown.expect("what was drawn is owed to the page");
+        out(&mut e, "\x1b[5;6H");
+        assert!(e.unshown.is_some_and(|(f, l)| f == first && l >= last), "more of it moves the pause, not the start");
+        e.paint();
+        assert_eq!(rows(&mut rx), vec![(4, "&gt; hel<b class=\"cur\">l</b>o".to_string())], "only the row the cursor moved in, with the cursor where it is");
+        assert!(e.unshown.is_none());
+        // the same screen again owes the page no rows
+        out(&mut e, "\x1b[5;6H");
+        e.paint();
+        assert_eq!(rows(&mut rx), vec![]);
+    }
+
+    #[test]
+    fn a_cursor_on_the_second_half_of_a_wide_character_is_drawn_on_it() {
+        let mut p = vt100::Parser::new(3, 20, 0);
+        p.process("a你b\x1b[1;3H".as_bytes());
+        assert_eq!(p.screen().cursor_position(), (0, 2));
+        assert_eq!(term::row_html(p.screen(), 0, 20, Some(2)), "a<b class=\"cur\">你</b>b");
+    }
+
+    #[test]
+    fn the_cursor_is_not_faint_on_faint_text() {
+        // Claude Code's empty input box: a dim suggestion with the cursor on its first letter
+        let mut p = vt100::Parser::new(3, 20, 0);
+        p.process(b"> \x1b[2mTry this\x1b[0m\x1b[1;3H");
+        assert_eq!(term::row_html(p.screen(), 0, 20, Some(2)), "&gt; <b class=\"cur\">T</b><i class=\"D\">ry this</i>");
     }
 }

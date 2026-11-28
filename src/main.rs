@@ -348,6 +348,11 @@ async fn serve(args: &[String]) -> Result<(), String> {
     if let Ok(exe) = std::env::current_exe() {
         tokio::spawn(follow_installs(exe, dir.clone()));
     }
+    // every message goes out when it is written: left to gather (Nagle's algorithm), a terminal's rows
+    // waited up to 40 ms for the browser to acknowledge the message before them
+    let listener = axum::serve::ListenerExt::tap_io(listener, |tcp| {
+        let _ = tcp.set_nodelay(true);
+    });
     let srv = axum::serve(listener, app);
     let mut term = tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()).map_err(|e| e.to_string())?;
     tokio::select! {

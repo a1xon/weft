@@ -358,6 +358,9 @@ pub struct Engine {
     boards: Boards,
     /// windows that are coming over from another board, and since when (ms): see moves.rs
     arriving: HashMap<String, u64>,
+    /// a terminal someone has open drew something they have not been shown yet: when the first and
+    /// the last of it came (see `Engine::paint`)
+    unshown: Option<(Instant, Instant)>,
 }
 
 /// How the daemon was asked to leave: the agents carry on in tmux (the next `weft` adopts them),
@@ -373,6 +376,12 @@ const TICK: Duration = Duration::from_millis(100);
 const TICK_AT_REST: Duration = Duration::from_secs(1);
 /// Changed state is written at most this often (and always when the daemon stops).
 const SAVE_EVERY: Duration = Duration::from_millis(500);
+/// An open terminal is shown what its program drew once the program has paused this long (a frame
+/// comes in one piece or in pieces right behind each other: Claude Code answers a key within 5 ms,
+/// in one write), and at the latest this long after the first of it (a program that never pauses).
+/// Waiting for the tick instead put up to 100 ms between a key and its letter.
+const PAINT_PAUSE: Duration = Duration::from_millis(3);
+const PAINT_LATEST: Duration = Duration::from_millis(25);
 
 impl Engine {
     pub fn new(boot: Boot, cfg: Config, tx: mpsc::UnboundedSender<Ev>, tmux: Option<Tmux>) -> Engine {
@@ -427,6 +436,7 @@ impl Engine {
             talk_due: None,
             boards,
             arriving: HashMap::new(),
+            unshown: None,
         };
         let mut saved: HashMap<String, Saved> = load_json(&e.state_path).unwrap_or_default();
         let mut max_q = 0;
@@ -590,6 +600,8 @@ impl Engine {
             // what is happening decides the heartbeat: events wake the actor by themselves, so a
             // canvas at rest only gets the slow safety tick and costs next to nothing
             let moving = self.in_motion();
+            // an open terminal does not wait for the heartbeat (see `PAINT_PAUSE`)
+            let paint = self.unshown.map(|(first, last)| (last + PAINT_PAUSE).min(first + PAINT_LATEST));
             tokio::select! {
                 ev = rx.recv() => match ev {
                     Some(ev) => self.guarded(|e| e.handle(ev)),
@@ -597,6 +609,7 @@ impl Engine {
                 },
                 _ = fast.tick(), if moving => self.guarded(Engine::tick),
                 _ = slow.tick(), if !moving => self.guarded(Engine::tick),
+                _ = tokio::time::sleep_until(paint.unwrap_or_else(Instant::now).into()), if paint.is_some() => self.guarded(Engine::paint),
             }
             if self.exit.is_some() && self.spawns == 0 {
                 break;
@@ -725,6 +738,11 @@ impl Engine {
                         rt.parser.process(&data);
                         rt.dirty = true;
                         rt.painted = true;
+                        // someone has this terminal open: they see it in a moment, not at the next tick
+                        if self.clients.values().any(|c| c.watch.as_ref().is_some_and(|w| w.node == *id)) {
+                            let now = Instant::now();
+                            self.unshown = Some((self.unshown.map_or(now, |p| p.0), now));
+                        }
                     }
                 } else {
                     if self.orphans.len() > 64 {

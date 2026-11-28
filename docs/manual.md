@@ -69,6 +69,9 @@ Every card is one agent (one tmux window). What you can do, without a menu:
 | drag a card's bottom-right corner | resize it: a taller card shows more rows of its terminal; double-click the corner for the default size |
 | the wheel in an open terminal | scroll back: an agent that reads the mouse (Claude Code) scrolls its own transcript, anything else weft's history; *jump to latest* goes back down |
 | `Shift+Enter` in an open Claude Code terminal | a new line in the message, as in weft's boxes (sent as `Esc`+`Enter`: tmux sends a plain `Enter` for it, which sends the message) |
+| typing in an open terminal | every key is the agent's while it is open, `Esc` and `Ctrl+K` too, wherever you clicked last (the header, a button, a drag over the text); *back to canvas* or a click outside leaves. Letters made of two keys (`^`, `´` and `` ` `` on a German keyboard, the compose key, an input method) arrive whole. The cursor is a solid block, hollow while another window is in front |
+| `Ctrl+C` / `Ctrl+Shift+C` in an open terminal | copies what you selected there; with nothing selected `Ctrl+C` goes to the agent (interrupt). `Ctrl+V` and `Ctrl+Shift+V` paste |
+| `Ctrl+Z` in an open terminal | Claude Code takes back what you typed (its `Ctrl+_`); no agent's program gets the key itself, which would suspend it with no shell to bring it back. A command card's shell does |
 | *result* / *live* in a card's corner | what the card shows: its terminal (*live*) while it works, its **result** once it is done, small and laid out as the reader lays it out. A report (`weft done`) is shown from its start, and so is the agent's last message when weft read it off the screen; any other result weft only read off the screen is shown from its end, and as *live* while its terminal is still there. A resting agent has no terminal, so its card has no switch |
 | click a card's answer, or `R` | the whole **result**, full size and laid out as the agent's terminal showed it: indents and tables kept (a markdown table from `weft done` is drawn as a table), long lines wrapped under their own indent; `+`/`-` text size, `Esc` back. `weft result <node>` prints the same text in your terminal. The prompt bar stays over it, aimed at that card: start typing (or `Enter`) to answer, `Esc` in the bar goes back to reading and keeps the text. A report that still asks you something ([below](#done-but-still-asking)) has a violet line beside each question and quick answers (`yes`/`no` or the options it gave, *do it*, *you decide*, *skip*, *answer…* to write your own) that put `> question` + answer into the bar; nothing is sent before `ctrl+enter`, *skip all* lets it go on as it is, and the reader then shows the next answer when it is in |
 | click a step in a card's *steps* bar | what that step changed, as a diff; **undo this step** or **rewind to before it** puts its files back (below) |
@@ -995,7 +998,9 @@ and its first prompt then says what the card did before.
 
 * `tmux -C` (control mode) streams every pane's output as events. The daemon feeds each pane
   into an in-process terminal emulator (`vt100`), so previews, idle detection and the live
-  terminal never spawn `capture-pane` and nothing polls tmux.
+  terminal never spawn `capture-pane` and nothing polls tmux. A terminal you have open is sent
+  the rows that changed as soon as its program pauses for 3 ms (25 ms at the latest), not at the
+  daemon's 100 ms heartbeat: a letter you type is on the screen about 10 ms later.
 * Prompts are sent as a bracketed paste (if the app enabled it) followed by Enter, keystrokes as
   literal bytes, so UTF-8 and multi-line text arrive intact.
 * Claude Code draws on the alternate screen, where a terminal keeps no history: an answer longer

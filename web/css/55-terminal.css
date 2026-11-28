@@ -1,16 +1,23 @@
 /* ------------------------------------------------------------------ focused terminal */
 #focus{position:fixed;inset:0;z-index:55;display:flex;align-items:center;justify-content:center;background:rgba(2,3,6,.8);padding:20px}
+/* (no glow filter on the window: its own chamfer clipped the glow away, so it showed nothing, and every letter typed had the
+   whole window drawn again through a 30px blur: with it a letter took 160 ms to show in a test browser, without it 46) */
 #focus .win{--bd:var(--cy2);--fill:var(--s1);--c:14px;display:flex;flex-direction:column;max-width:100%;max-height:100%;position:relative;
-  filter:drop-shadow(0 0 30px rgba(92,200,255,.16));animation:rise .14s ease-out}
+  animation:rise .14s ease-out}
 #focus .fh2{display:flex;align-items:center;gap:12px;padding:10px 12px 10px 16px}
 #focus .fh2 .nm{flex:none;max-width:40vw;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #focus .fh2 .stx{flex:1}
 #term{margin:0 12px 12px;background:var(--tbg);overflow:auto;outline:none;cursor:text;font:400 calc(13px*var(--fs))/1.3 var(--mono);color:var(--tfg);
   font-variant-ligatures:none;padding:8px 10px;border:1px solid var(--l0)}
-#term:focus{border-color:rgba(92,200,255,.55)}
+#focus:not(.away) #term{border-color:rgba(92,200,255,.55)}
 #term .r{white-space:pre;overflow:hidden;min-height:1.3em}
 .cur{background:var(--cy);color:var(--tbg)}
-#term:not(:focus) .cur{background:none;outline:1px solid var(--i3);outline-offset:-1px;color:inherit}
+/* hollow only while the window itself is not the one typed into (the keyboard never leaves an open terminal otherwise) */
+#focus.away .cur{background:none;outline:1px solid var(--cy);outline-offset:-1px;color:inherit}
+/* what is typed lands in this field, out of sight on the cursor (96-terminal.js); it shows while an input method puts a letter together */
+#termin{position:absolute;left:0;top:0;width:2ch;height:1.3em;margin:0;padding:0;border:0;outline:0;resize:none;overflow:hidden;white-space:pre;
+  font:400 calc(13px*var(--fs))/1.3 var(--mono);background:var(--tbg);color:var(--tfg);opacity:0;pointer-events:none}
+#termin.ime{opacity:1;outline:1px solid var(--cy)}
 #scrollbadge{position:absolute;right:30px;bottom:24px}
 .f0{color:var(--c0)}.f1{color:var(--c1)}.f2{color:var(--c2)}.f3{color:var(--c3)}.f4{color:var(--c4)}.f5{color:var(--c5)}.f6{color:var(--c6)}.f7{color:var(--c7)}
 .f8{color:var(--c8)}.f9{color:var(--c9)}.f10{color:var(--c10)}.f11{color:var(--c11)}.f12{color:var(--c12)}.f13{color:var(--c13)}.f14{color:var(--c14)}.f15{color:var(--c15)}
