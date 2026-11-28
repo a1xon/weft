@@ -114,7 +114,7 @@ async function updateReaderLive(force) {
     r.asked ? h('details', { class: 'rask' }, h('summary', {}, h('span', { class: 'rk' }, 'asked '), r.asked.split('\n').find(l => l.trim()) || ''),
       h('div', { class: 'cli dim' }, cliView(r.asked))) : null,
     h('div', { class: 'cli ' + (r.status === false ? 'bad' : RD.text ? 'ok' : 'dim') }, RD.text ? cliView(RD.text, blocks) : '(no result yet)'),
-    steps.length ? h('div', { class: 'rsteps' }, h('h3', {}, `earlier steps (${steps.length})`),
+    steps.length ? h('div', { class: 'rsteps' }, h('h3', {}, `${later ? 'other' : 'earlier'} steps (${steps.length})`),
       steps.map((s, i) => h('details', {}, h('summary', {}, h('span', { class: 'stepn' }, `${i + 1}. `), (s.ok ? '✓ ' : '✕ ') + ((s.prompt || '').split('\n').find(l => l.trim()) || '').slice(0, 120)),
         h('div', { class: 'cli ' + (s.ok ? 'ok' : 'bad') }, cliView(s.text))))) : null,
   ]));
