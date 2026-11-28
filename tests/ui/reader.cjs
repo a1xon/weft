@@ -197,6 +197,16 @@ const ASKS = [
   ok(await waitFor(async () => (await st(two)) === 'done', 8000), 'sending only skips lets the report go on as it is');
   await sleep(1500);
   ok(prompts() === before, 'and types nothing into the agent');
+
+  // an ISSUE (no report held) is let go the same way: the card is done, and what follows it goes on (n243)
+  await p.evaluate(() => closeReader());
+  const issuer = await add({ agent: 'claude', name: 'issuer', prompt: 'Fix the slug. ASK_QUESTION', addenda: ['report-done'], x: 900, y: 1000 });
+  await p.evaluate(id => send('arm', { id }), issuer);
+  ok(await waitFor(async () => (await st(issuer)) === 'attention', 90000), 'a card raises an ISSUE');
+  await p.evaluate(id => showPlea(id), issuer); await sleep(600);
+  ok(await p.locator(`.nw[data-id="${issuer}"] .plea .pskip`).isVisible(), 'its ISSUE offers skip all too');
+  await p.locator(`.nw[data-id="${issuer}"] .plea .pskip`).click();
+  ok(await waitFor(async () => (await st(issuer)) === 'done', 8000), 'skip all on an ISSUE: it is done');
   await p.evaluate(id => openReader(id), chat);
   ok(await waitFor(async () => await p.locator('#reader').isVisible(), 3000), 'back to the first card');
 

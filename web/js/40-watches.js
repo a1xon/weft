@@ -18,7 +18,7 @@ function tidyUnder(el) {
 /* needs you: the agent's question (or the dialog on its screen), readable and scrollable, with the
    answer box right under it. The answer goes into the step that asked; the card goes back to work.
    Each question it asks comes with quick answers that write into that box (94-reader.js); a report
-   that asked them can also be let go as it is ("skip all"). */
+   or an ISSUE can also be let go as it is ("skip all": the card is done, what comes after it goes on). */
 const DIALOG_OPT = /^\s*(?:[❯›>]\s*)?(\d)[.)]\s+(\S.*?)\s*$/;
 /* the options of a dialog that numbers nothing, each with how far it is from the highlighted one
    (the last row marked ❯ › >): the rows that start where its label starts, above and below it; a
@@ -61,7 +61,7 @@ function renderPlea(id, n, r) {
   const tool = !ask && rows.some(x => /Enter to select|Ready to submit your answers/.test(x.replace(/<[^>]*>/g, '')));
   p.hd.textContent = ask ? (r.report ? `${n.name} asks you before it is done` : `${n.name} asks you`) : tool ? `${n.name} asks you` : `${n.name} waits at a dialog`;
   p.row.hidden = !ask;
-  p.skip.hidden = !(ask && r.report);
+  p.skip.hidden = !ask;
   p.read.hidden = !(ask && r.report);
   p.qs = [];
   if (ask && asks.length) {
@@ -75,12 +75,12 @@ function renderPlea(id, n, r) {
     }));
     markAsks(p.qs, p.ta.value);
     p.opts.replaceChildren();
-    p.tip.textContent = `pick or write an answer to each · enter sends them to ${n.name}` + (r.report ? ' · skip all: it is done as it is' : '');
+    p.tip.textContent = `pick or write an answer to each · enter sends them to ${n.name} · skip all: it is done as it is`;
   } else if (ask) {
     p.q.className = 'pq';
     p.q.textContent = r.issue;
     p.opts.replaceChildren();
-    p.tip.textContent = `enter sends it to ${n.name}, which goes on from there · shift+enter: new line`;
+    p.tip.textContent = `enter sends it to ${n.name}, which goes on from there · shift+enter: new line · skip all: it is done as it is`;
   } else {
     // the dialog sits at the bottom of its screen: show that end
     p.q.className = 'pq scr';
@@ -119,7 +119,7 @@ function mkPlea(id) {
   p.tip = h('div', { class: 'ptip' });
   const term = h('button', { class: 'fbtn', title: 'open its terminal', onclick: ev => { ev.stopPropagation(); openFocus(id); } }, 'terminal');
   p.read = h('button', { class: 'fbtn', hidden: true, title: 'its whole report, with the questions marked where they stand', onclick: ev => { ev.stopPropagation(); openReader(id); } }, 'read it all');
-  p.skip = h('button', { class: 'fbtn pskip', hidden: true, title: 'nothing to answer: the report is the result as it stands, and goes on',
+  p.skip = h('button', { class: 'fbtn pskip', hidden: true, title: 'nothing to answer: the card is done as it stands, and what comes after it goes on',
     onclick: ev => { ev.stopPropagation(); send('skip', { id }); p.ta.value = ''; grow(); } }, 'skip all');
   p.append(h('div', { class: 'fh2' }, p.hd, h('span', { class: 'sp' }), p.skip, p.read, term), p.q, p.opts, p.row, p.tip);
   const grow = () => { p.ta.style.height = 'auto'; p.ta.style.height = Math.min(140, p.ta.scrollHeight) + 'px'; };

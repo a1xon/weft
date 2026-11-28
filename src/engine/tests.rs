@@ -5005,6 +5005,77 @@ async fn a_report_a_model_finds_questions_in_waits_with_the_answers_it_suggests(
     assert_eq!(e.rt["a"].issue.as_deref(), Some("Push fcea8566?\nThe old reels: re-render them now or after the re-analysis?"));
 }
 
+/// n243 (2026-11-27, user: "weft tries to read the cli everytime I write inside the input box of the
+/// cli and then is retriggering the analysis of the questions"): each key typed into the terminal of
+/// a card that asked took the question down, so the card went quiet, its old report was read again
+/// and a model was asked about it once more. Only the Enter that sends the answer takes it down.
+#[tokio::test]
+async fn keys_typed_into_a_card_that_asks_answer_nothing_until_enter_and_its_report_is_not_read_again() {
+    let mut e = engine();
+    deferring_agent(&mut e, Step { task: true, rule: true, lone: true, ..Step::new("go".into(), vec![]) });
+    reads_reports(&mut e);
+    e.rt.get_mut("a").unwrap().pane = Some("%1".into());
+    let (t, _typed) = Tmux::sink();
+    e.tmux = Some(t);
+    says(&mut e, "Fixed the flicker.\nWant me to fix Safari as well?");
+    let t0 = Instant::now();
+    e.eval("a", t0);
+    e.eval("a", t0 + Duration::from_secs(5));
+    let report = e.rt["a"].cur.as_ref().and_then(|c| c.report.clone()).expect("its report is read");
+    let out = "{\"asks\": [{\"text\": \"Want me to fix Safari as well?\", \"quote\": \"Want me to fix Safari as well?\"}]}";
+    e.on_asks("a", reading(&e), asks::read(out, &report));
+    assert_eq!(e.rt["a"].issue.as_deref(), Some("Want me to fix Safari as well?"));
+    // an Enter on an empty line, then keys into its input box, each a change of its screen
+    e.cmd_key("a".into(), "Enter".into());
+    let mut at = 10;
+    for k in ["y", "e", "s"] {
+        e.cmd_text("a".into(), k.into(), false);
+        says(&mut e, &format!("> {k}"));
+        for _ in 0..3 {
+            e.eval("a", t0 + Duration::from_secs(at));
+            at += 10;
+        }
+    }
+    let r = &e.rt["a"];
+    assert_eq!(r.issue.as_deref(), Some("Want me to fix Safari as well?"), "the question stays up while they type");
+    assert_eq!((r.status, r.finished, reading(&e)), (Status::Attention, false, 0), "nothing is read again");
+    // the Enter sends the answer: the step goes on with it, and only what follows it is read
+    e.cmd_key("a".into(), "Enter".into());
+    let r = &e.rt["a"];
+    let c = r.cur.as_ref().expect("the step that asked goes on");
+    assert!(r.issue.is_none() && r.status == Status::Busy && c.task);
+    assert_eq!((c.prompt.as_str(), c.earlier.as_deref()), ("yes", Some(report.as_str())));
+    says(&mut e, "Fixed Safari too.");
+    e.eval("a", t0 + Duration::from_secs(at));
+    e.eval("a", t0 + Duration::from_secs(at + 10));
+    let ticket = reading(&e);
+    assert!(ticket != 0, "its new answer is read");
+    assert_eq!(e.rt["a"].cur.as_ref().and_then(|c| c.report.as_deref()), Some("Fixed Safari too."));
+    e.on_asks("a", ticket, Some(vec![]));
+    assert!(e.rt["a"].finished && e.rt["a"].issue.is_none());
+    assert_eq!(e.rt["a"].output.as_deref(), Some("Fixed Safari too."));
+    e.tmux = None;
+}
+
+/// "skip all" finishes a card that asks, an ISSUE as much as a report that asked: it is done, and
+/// what comes after it (its commit, push, ...) goes on (n243, 2026-11-27).
+#[test]
+fn skip_all_on_an_issue_finishes_the_card_and_what_comes_after_it_goes_on() {
+    let mut e = engine();
+    tasked_agent(&mut e);
+    says(&mut e, "The export is built.\nWhich port should it listen on?\nSTATUS: ISSUE");
+    e.cmd_done("a".into(), true, "Which port should it listen on?".into(), true);
+    assert_eq!(e.rt["a"].status, Status::Attention);
+    assert!(e.rt["a"].cur.as_ref().is_some_and(|c| c.report.is_none()), "an ISSUE, not a held report");
+    assert_eq!(e.cmd_skip("a".into())["ok"], true);
+    let r = &e.rt["a"];
+    assert!(r.finished && r.issue.is_none() && r.ok == Some(true) && r.status == Status::Done);
+    let out = r.output.clone().unwrap_or_default();
+    assert!(out.contains("The export is built") && !out.contains("STATUS"), "what it said is its result: {out}");
+    assert!(e.rt["b"].queue.iter().any(|q| q.text.contains("The export is built")), "the next card got it");
+    assert_eq!(e.cmd_skip("a".into())["ok"], false, "there is nothing left to let go");
+}
+
 #[tokio::test]
 async fn after_a_restart_a_report_is_read_again() {
     // one held by the rules is read by the model

@@ -336,14 +336,32 @@ impl Engine {
         open.len()
     }
 
-    /// The person lets a report that asked them something go as it is: it is the step's result,
-    /// and goes on.
+    /// The person lets what the card asks them go as it is ("skip all"): a report that asked
+    /// something, or an ISSUE. The step is done, its report (or what the agent said in it) is the
+    /// result, and what comes after the card goes on (its commit, push, ...).
     pub(super) fn cmd_skip(&mut self, id: String) -> Value {
-        let report = self.rt.get(&id).and_then(|r| r.cur.as_ref()).and_then(|c| c.report.clone());
-        let Some(report) = report else {
-            return json!({"ok": false, "error": "it asks nothing that can be left"});
+        let chrome = self.cfg.chrome.clone();
+        let Some(rt) = self.rt.get_mut(&id) else {
+            return json!({"ok": false, "error": "no such node"});
         };
-        self.step_done(&id, true, Some(report), How::Signal);
+        let report = rt.cur.as_ref().and_then(|c| c.report.clone());
+        if report.is_none() && rt.issue.is_none() {
+            return json!({"ok": false, "error": "it asks nothing that can be left"});
+        }
+        let issue = rt.issue.take();
+        rt.waiting = None;
+        rt.ui = true;
+        self.state_dirty = true;
+        if rt.cur.is_none() && rt.finished {
+            // a question after its result: the result stands as it was
+            return json!({"ok": true});
+        }
+        // (a reading of its report that is still on its way is dropped with the step)
+        let said = report.or_else(|| {
+            let c = rt.cur.as_ref()?;
+            answer_in(&mut rt.parser, c, &chrome).map(|t| words::strip_status(&t)).filter(|t| !t.trim().is_empty())
+        });
+        self.step_done(&id, true, said.or(issue), How::Signal);
         json!({"ok": true})
     }
 

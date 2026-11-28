@@ -549,10 +549,31 @@ impl Engine {
             "M-Enter" => rt.keyed.push('\n'),
             "Enter" => {
                 let typed = std::mem::take(&mut rt.keyed);
-                let answered = rt.issue.take().is_some();
+                // the person's answer to what the card asks them goes in with this Enter (an Enter on
+                // an empty line answers nothing; one in a dialog answers the dialog)
+                let said = !typed.trim().is_empty();
+                let answered = (said || rt.attn) && rt.issue.take().is_some();
                 if !rt.armed {
                     rt.armed = true;
                     rt.finished = false;
+                    return;
+                }
+                if answered && said && idle_agent && !rt.attn && rt.typing.is_none() && rt.cur.is_some() {
+                    // the step that asked goes on with that answer: what the agent says from here is read
+                    // on its own, after it (the report they answered is not read for its questions again)
+                    let before = term::lines(&mut rt.parser);
+                    let c = rt.cur.take().unwrap_or_default();
+                    let mut done = c.answered;
+                    done.extend(typed.lines().filter_map(|l| l.trim().strip_prefix('>')).map(asked_key));
+                    let (expect_signal, rule, lone, task, earlier) = (c.expect_signal, c.rule, c.lone, c.task, c.report.or(c.earlier));
+                    rt.cur = Some(Step { expect_signal, rule, lone, task, answered: done, earlier, ..Step::new(typed.clone(), before) });
+                    rt.asked = typed.clone();
+                    rt.waiting = None;
+                    rt.last_change = Instant::now();
+                    rt.ui = true;
+                    self.set_status(id, Status::Busy);
+                    self.state_dirty = true;
+                    self.cp_begin(id, &typed);
                     return;
                 }
                 if !rt.finished || !idle_agent || rt.attn || rt.cur.is_some() || rt.typing.is_some() || typed.trim().is_empty() {
@@ -579,7 +600,13 @@ impl Engine {
     pub(super) fn cmd_text(&mut self, id: String, text: String, paste: bool) -> Value {
         if let (Some(rt), Some(t)) = (self.rt.get_mut(&id), &self.tmux) {
             if let Some(p) = rt.pane.clone() {
-                rt.issue = None;
+                // what is typed into its input box is not an answer yet: the question stays up until the
+                // Enter that sends it (`keyed`), and the card is not judged on every key in between (each
+                // key let the card go quiet, read its old report again and ask the model about it once
+                // more). A dialog on the screen takes the keys as its answer
+                if rt.attn {
+                    rt.issue = None;
+                }
                 rt.keyed.push_str(&text);
                 let bytes = if paste { term::paste_payload(rt.parser.screen(), &text) } else { text.into_bytes() };
                 t.send_bytes(&p, &bytes);

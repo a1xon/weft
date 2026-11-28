@@ -17,7 +17,7 @@ function openReader(id) {
   RD.id = id; RD.key = ''; RD.text = ''; RD.qs = []; RD.sent = null;
   const st = h('span', { class: 'st' }), stx = h('span', { class: 'stx' });
   const qs = h('button', { class: 'btn sm rq', hidden: true, title: 'questions this answer asks you: jump to the next one', onclick: nextQuestion });
-  const skip = h('button', { class: 'btn sm rskip', hidden: true, title: 'nothing to answer: the report is the result as it stands, and goes on',
+  const skip = h('button', { class: 'btn sm rskip', hidden: true, title: 'nothing to answer: the card is done as it stands, and what comes after it goes on',
     onclick: () => { send('skip', { id }); omniTa.value = ''; growOmni(); } }, 'skip all');
   const body = h('div', { class: 'rbody', tabindex: '0', 'aria-label': `Result of ${n.name}` }, h('div', { class: 'note' }, 'loading…'));
   const b = (label, title, fn, cls = '') => h('button', { class: 'btn sm ' + cls, title, onclick: fn }, label);
@@ -129,7 +129,7 @@ async function updateReaderLive(force) {
    decision it left to you, "you decide", "skip", and "answer…" to write your own. A pick writes
    "> question" and the answer into a text box (the bar over the reader, the box under the card) as
    plain text that can still be edited; nothing is sent before you send it. Sending only skips, or
-   "skip all", lets the report go on as it is. */
+   "skip all", finishes the card as it is (a report or an ISSUE): it is done, and what comes after it goes on. */
 const ASK_DO = 'yes, do it', ASK_DECIDE = 'you decide: do what you think is best', ASK_SKIP = 'skip: leave this as it is for now';
 
 /* the questions of `rt` grouped by the lines of `text` they stand on: [{from, to, ind, qs}] */
@@ -187,11 +187,11 @@ function markAsks(qs, v) {
   }
   for (const q of qs) if (q.box) q.box.classList.toggle('qd', qs.every(x => x.box !== q.box || x.done));
 }
-/* answers that only skip have nothing for the agent: a report that waits for them goes on as it is */
+/* answers that only skip have nothing for the agent: a card that waits for them is done as it is */
 function sendAnswers(id, text) {
   const r = S.rt.get(id), blocks = String(text || '').trim().split(/\n{2,}/);
   const skips = blocks.every(b => { const l = b.split('\n'); return l.length === 2 && l[0].startsWith('> ') && l[1].trim() === ASK_SKIP; });
-  if (!(r && r.report && skips)) return false;
+  if (!(r && r.issue && skips)) return false;
   send('skip', { id });
   return true;
 }
@@ -221,7 +221,7 @@ function markAnswered() {
   const all = seen.size, sentAll = RD.sent && [...seen].every(t => RD.sent.has(t));
   const rt = S.rt.get(RD.id);
   r.qs.hidden = !all;
-  r.skip.hidden = !(all && rt && rt.report && !sentAll);
+  r.skip.hidden = !(rt && rt.issue && !sentAll);
   r.qs.textContent = !open ? (sentAll ? '✓ answers sent' : `✓ ${all} answered · ctrl+enter sends`) : open === all ? `? ${all} question${all > 1 ? 's' : ''} for you` : `? ${open} of ${all} open`;
 }
 /* the header's question count jumps to the next open one */
