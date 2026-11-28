@@ -727,6 +727,11 @@ in its terminal works too: once nothing is open any more the card shows what it 
 Something new typed into a finished agent's terminal on the canvas (and Enter) makes it work again,
 like a message from the bar: the card is busy, the run counts, and its answer is the new result,
 which goes down its links like any other.
+While you write in an agent's terminal, weft types nothing into it: a queued prompt, a request of
+its own (commit, screenshot), a check on what it waits for or a message from an agent it talks with
+waits until you have sent your words (Enter) or taken them out, so its Enter never sends what you
+have not finished. Words left in the box keep holding it while the box still shows them; the card
+says *holds N queued · you are typing in its terminal*.
 
 ### Silence is not an answer
 

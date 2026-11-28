@@ -331,6 +331,18 @@ pub fn input_holds(screen: &Screen, probe: &str) -> bool {
     (probe.chars().count() >= 6 && t.contains(probe)) || t.contains("[pasted")
 }
 
+/// Are the words a person typed into the program still in its input box (see [`input_holds`])? A
+/// few letters are too few to search for: those have to end the cursor's row.
+pub fn draft_shows(screen: &Screen, typed: &str) -> bool {
+    let probe = probe_of(typed);
+    if probe.chars().count() >= 6 {
+        return input_holds(screen, &probe);
+    }
+    let (rows, cols) = screen.size();
+    let cur = screen.cursor_position().0.min(rows.saturating_sub(1));
+    !probe.is_empty() && screen.rows(0, cols).nth(cur as usize).is_some_and(|r| norm(&r).ends_with(&probe))
+}
+
 /// How many of these rows (the empty ones left out) stand under the lowest rule near the bottom.
 /// Claude Code draws its input box between two rules, its status bar under the box, and under that
 /// a row for each agent it runs in the background ("● main", "◯ general-purpose  Checking …").

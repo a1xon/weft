@@ -139,12 +139,20 @@ impl Engine {
     }
 
     /// Can `id` be typed to by the others right now? Not before it has its task (the task carries
-    /// what is waiting), not into a dialog, not while it asks the person something, and not in the
-    /// middle of a request of weft's own (a commit, a handover note: their answer is read).
+    /// what is waiting), not into a dialog, not while it asks the person something, not while the
+    /// person writes into its box, and not in the middle of a request of weft's own (a commit, a
+    /// handover note: their answer is read).
     fn talk_ready(&self, id: &str) -> bool {
         let Some(r) = self.rt.get(id) else { return false };
         let weft_asks = r.reply_to.as_deref().and_then(|t| self.node(t)).is_some_and(|n| n.kind() != Kind::Step);
-        r.alive && r.pane.is_some() && (r.armed || r.cur.is_some()) && !r.attn && r.issue.is_none() && r.typing.is_none() && !weft_asks
+        r.alive
+            && r.pane.is_some()
+            && (r.armed || r.cur.is_some())
+            && !r.attn
+            && r.issue.is_none()
+            && r.typing.is_none()
+            && !r.writing(Instant::now())
+            && !weft_asks
     }
 
     /// Type into `id` what it has to hear about its talks, and `msg` after it. False: it cannot take

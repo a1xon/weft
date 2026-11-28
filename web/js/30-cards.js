@@ -333,6 +333,8 @@ function statusText(n, r) {
   if (r.bg && st === 'busy') return `waiting on background work \u00b7 ${clock(r.since)}`;
   if (r.reading && st === 'busy') return 'reading its report for questions\u2026';
   if (r.hand_wait) return r.hand_phase === 'asking' ? `taking over \u00b7 ${r.hand_wait} is writing the note` : `taking over \u00b7 waiting for ${r.hand_wait} to finish`;
+  // weft types nothing into its box while you write there: what is queued goes in after you send it (or clear it)
+  if (r.held_typing) return `holds ${r.queue.length} queued \u00b7 you are typing in its terminal`;
   switch (st) {
     case 'new': return 'not started';
     case 'draft': return 'draft · enter runs it';

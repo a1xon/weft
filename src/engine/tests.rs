@@ -5564,3 +5564,126 @@ fn the_end_of_the_last_answer_still_on_the_window_is_not_part_of_the_next() {
         assert_eq!(e.rt["a"].output.as_deref(), Some("Pushed, took option A."), "echo {echo:?}");
     }
 }
+
+/// 2026-11-28, user: "weft sends messages while I am typing inside the live page and early send it while
+/// I was not finished typing". What weft had for an agent (a queued prompt, a request of its own) was
+/// pasted into the box the person was writing in, and its Enter sent their unfinished words along. It
+/// now waits until they have sent what they wrote, or taken it out.
+#[test]
+fn nothing_is_typed_into_an_agent_while_the_person_writes_into_its_terminal() {
+    let mut e = engine();
+    alive_agent(&mut e, "a", "build");
+    {
+        let r = e.rt.get_mut("a").unwrap();
+        r.armed = true;
+        r.finished = true;
+        r.painted = true;
+        r.status = Status::Done;
+        r.pane = Some("%1".into());
+    }
+    let (t, _typed) = Tmux::sink();
+    e.tmux = Some(t);
+    // they write into its box, and the agent shows the words there (the cursor after them)
+    for k in ["also check ", "the docs"] {
+        e.cmd_text("a".into(), k.into(), false);
+    }
+    e.rt.get_mut("a").unwrap().parser.process("\x1b[2J\x1b[H❯ also check the docs".as_bytes());
+    e.rt.get_mut("a").unwrap().dirty = true;
+    e.enqueue("a", "Commit the work".into(), "Commit the work".into(), Src::Flow, false);
+    e.steer("a", "Take a screenshot of the page");
+    let t0 = Instant::now();
+    for s in [0, 5, 30, 90, 600] {
+        e.eval("a", t0 + Duration::from_secs(s));
+    }
+    let r = &e.rt["a"];
+    assert!(r.typing.is_none() && r.cur.is_none(), "nothing went into their words, not even after ten minutes");
+    assert_eq!(r.queue.len(), 2, "the request and the steer wait in its queue");
+    assert!(r.held_typing, "its card says why");
+    // they take their words out: what waits goes in, one at a time
+    e.cmd_key("a".into(), "C-u".into());
+    e.eval("a", t0 + Duration::from_secs(610));
+    let r = &e.rt["a"];
+    assert!(r.typing.is_some() && r.cur.as_ref().is_some_and(|c| c.prompt.contains("Commit the work")), "the request went in");
+    assert_eq!(r.queue.len(), 1);
+    assert!(!r.held_typing);
+    e.tmux = None;
+}
+
+#[test]
+fn words_the_person_typed_hold_weft_back_only_while_they_are_in_its_box() {
+    let mut e = engine();
+    alive_agent(&mut e, "a", "build");
+    e.rt.get_mut("a").unwrap().pane = Some("%1".into());
+    let (t, _typed) = Tmux::sink();
+    e.tmux = Some(t);
+    let box_shows = |e: &mut Engine, text: &str| e.rt.get_mut("a").unwrap().parser.process(format!("\x1b[2J\x1b[H❯ {text}").as_bytes());
+    let at = |s: u64| Instant::now() + Duration::from_secs(s);
+    e.cmd_text("a".into(), "fix the header".into(), false);
+    box_shows(&mut e, "fix the header");
+    assert!(e.rt["a"].writing(at(1)) && e.rt["a"].writing(at(30)));
+    assert!(e.rt["a"].writing(at(3600)), "still in its box: still theirs");
+    // taken out with keys weft does not follow: the box is empty, and after a while nothing is held
+    box_shows(&mut e, "");
+    assert!(e.rt["a"].writing(at(30)), "for a minute the words count without a look at the screen");
+    assert!(!e.rt["a"].writing(at(90)));
+    // a few letters count while they end the cursor's row
+    e.cmd_key("a".into(), "C-u".into());
+    e.cmd_text("a".into(), "ok".into(), false);
+    box_shows(&mut e, "ok");
+    assert!(e.rt["a"].writing(at(90)));
+    box_shows(&mut e, "");
+    assert!(!e.rt["a"].writing(at(90)));
+    // the number that answers a dialog is no words in its box: only the moment of the key holds
+    e.cmd_key("a".into(), "C-u".into());
+    e.rt.get_mut("a").unwrap().attn = true;
+    e.cmd_text("a".into(), "2".into(), false);
+    assert!(e.rt["a"].writing(at(1)) && !e.rt["a"].writing(at(10)));
+    // what was typed into a process ends with it
+    e.cmd_text("a".into(), "x".into(), false);
+    e.kill("a");
+    assert!(!e.rt["a"].writing(at(1)) && e.rt["a"].keyed.is_empty());
+    e.tmux = None;
+}
+
+#[test]
+fn weft_checks_on_a_step_only_once_the_person_has_stopped_writing_to_it() {
+    // the status line it left out
+    let mut e = engine();
+    chained_agent(&mut e, "Fixed slug.py.");
+    e.rt.get_mut("a").unwrap().pane = Some("%1".into());
+    let (t, _typed) = Tmux::sink();
+    e.tmux = Some(t);
+    let t0 = Instant::now();
+    e.cmd_text("a".into(), "and the tests?".into(), false);
+    e.eval("a", t0);
+    e.eval("a", t0 + Duration::from_secs(5));
+    e.eval("a", t0 + Duration::from_secs(20));
+    let r = &e.rt["a"];
+    assert!(!r.finished && r.typing.is_none() && !r.cur.as_ref().unwrap().asked, "nothing was asked into their words");
+    e.cmd_key("a".into(), "C-u".into());
+    e.eval("a", t0 + Duration::from_secs(30));
+    let r = &e.rt["a"];
+    assert!(r.typing.is_some() && r.cur.as_ref().unwrap().asked, "asked once they stopped");
+    e.tmux = None;
+
+    // what it said it waits for
+    let mut e = engine();
+    e.cfg.recheck_s = 20.0;
+    chained_agent(&mut e, "The build is running.\nSTATUS: WAITING for the build to finish");
+    e.rt.get_mut("a").unwrap().pane = Some("%1".into());
+    let (t, _typed) = Tmux::sink();
+    e.tmux = Some(t);
+    let t0 = Instant::now();
+    e.eval("a", t0);
+    e.eval("a", t0 + Duration::from_secs(5));
+    assert!(e.rt["a"].waiting.as_ref().is_some_and(|w| w.holding));
+    e.cmd_text("a".into(), "is it".into(), false);
+    e.eval("a", t0 + Duration::from_secs(30));
+    assert_eq!(e.rt["a"].waiting.as_ref().map(|w| w.checks), Some(0), "not woken into their words");
+    assert!(e.rt["a"].typing.is_none());
+    e.cmd_key("a".into(), "C-u".into());
+    e.eval("a", t0 + Duration::from_secs(40));
+    assert_eq!(e.rt["a"].waiting.as_ref().map(|w| w.checks), Some(1));
+    assert!(e.rt["a"].typing.is_some());
+    e.tmux = None;
+}

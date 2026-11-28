@@ -389,8 +389,12 @@ pub(super) struct Rt {
     pub(super) moved: Option<String>,
     /// a message pasted that has not been seen taken yet
     pub(super) typing: Option<Typing>,
-    /// what the person typed into the terminal from the page since their last Enter
+    /// what the person typed into the terminal from the page since their last Enter, and when they
+    /// last pressed a key there (see `Rt::writing`)
     pub(super) keyed: String,
+    pub(super) keyed_at: Option<Instant>,
+    /// what is queued on it waits because the person is writing into its terminal (the card says so)
+    pub(super) held_typing: bool,
     /// this session was told what weft is (the first line of its first message)
     pub(super) briefed: bool,
     /// this session was given the status line rule in full (later prompts get a one-line reminder)
@@ -792,6 +796,8 @@ impl Rt {
             moved: None,
             typing: None,
             keyed: String::new(),
+            keyed_at: None,
+            held_typing: false,
             briefed: false,
             ruled: false,
             worktree: None,
@@ -1109,6 +1115,18 @@ impl Rt {
         quiet >= ready_d && (finish == Finish::Exit || self.painted || quiet >= START_PATIENCE)
     }
 
+    /// Is the person writing into the agent's input box (its terminal, opened from the card)? A key
+    /// pressed a moment ago, or words typed there and not sent yet, are theirs: weft types nothing
+    /// into the box until they have sent them or taken them out. Its paste landed in their words and
+    /// its Enter sent what they had not finished (user, 2026-11-28: "weft sends messages while I am
+    /// typing inside the live page"). After a while the words are looked for on the screen: ones
+    /// that are gone (taken out with keys weft does not follow) hold nothing back.
+    pub(super) fn writing(&self, now: Instant) -> bool {
+        let Some(at) = self.keyed_at else { return false };
+        let since = now.saturating_duration_since(at);
+        since < KEY_HOLD || (!self.keyed.trim().is_empty() && (since < DRAFT_HOLD || term::draft_shows(self.parser.screen(), &self.keyed)))
+    }
+
     /// The status the screen and the node's state imply after `quiet` without a change.
     pub(super) fn implied_status(&self, finish: Finish, quiet: Duration, quiet_d: Duration, ready_d: Duration) -> Status {
         if self.finished {
@@ -1205,6 +1223,12 @@ impl Rt {
 
 /// How long a process that has drawn nothing is waited for before it counts as started.
 const START_PATIENCE: Duration = Duration::from_secs(8);
+
+/// A key the person pressed in an agent's terminal this long ago: they are still at it.
+const KEY_HOLD: Duration = Duration::from_secs(4);
+/// Words they typed and did not send are theirs this long without a look at the screen (they may
+/// have moved the cursor into them, or typed fewer letters than the screen can be searched for).
+const DRAFT_HOLD: Duration = Duration::from_secs(60);
 
 /// Lines of history kept per agent: enough to scroll back through a long answer and to read what
 /// a step produced; every line costs a full terminal row of cells, so it is also the memory bound.

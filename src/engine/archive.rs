@@ -589,6 +589,8 @@ impl Engine {
                         && r.issue.is_none()
                         && r.waiting.is_none()
                         && !r.attn
+                        // (words the person typed into it and did not send yet would end with it)
+                        && !r.writing(Instant::now())
                         && now.saturating_sub(r.since) >= rest
                         && r.screen_changed.elapsed() >= Duration::from_millis(rest)
                 })

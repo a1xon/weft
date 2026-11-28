@@ -431,14 +431,16 @@ impl Engine {
 
     /// Say something to an agent right now (a screenshot request, a note about its work)
     /// without starting a step. A dialog on screen would take it as its answer (that is how a
-    /// pending "update now" gets confirmed), and a program that is still starting loses it, so
-    /// then it waits in the queue instead.
+    /// pending "update now" gets confirmed), a program that is still starting loses it, and the
+    /// person writing into its box would have it sent with their unfinished words, so then it waits
+    /// in the queue instead.
     pub(super) fn steer(&mut self, id: &str, text: &str) {
         let ready_d = secs(self.cfg.ready_s);
         let finish = self.node(id).map_or(Finish::Idle, |n| n.finish);
         let now = Instant::now();
         let (alive, attn, up) = self.rt.get(id).map_or((false, false, false), |r| {
-            (r.alive, r.attn, r.armed || r.can_take_input(finish, now.saturating_duration_since(r.last_change), ready_d))
+            let up = r.armed || r.can_take_input(finish, now.saturating_duration_since(r.last_change), ready_d);
+            (r.alive, r.attn, up && !r.writing(now))
         });
         if alive && !attn && up {
             self.raw_type(id, text, true);
@@ -470,6 +472,9 @@ impl Engine {
         rt.spawning = false;
         rt.spawn = None;
         rt.typing = None;
+        // (what the person had typed into it ended with it)
+        rt.keyed.clear();
+        rt.keyed_at = None;
         rt.cur = None;
         rt.issue = None;
         rt.waiting = None;
@@ -529,6 +534,9 @@ impl Engine {
             _ => false,
         };
         if sent {
+            if let Some(rt) = self.rt.get_mut(&id) {
+                rt.keyed_at = Some(Instant::now());
+            }
             self.keyed(&id, &k);
         }
         json!({"ok": true})
@@ -603,11 +611,14 @@ impl Engine {
                 // what is typed into its input box is not an answer yet: the question stays up until the
                 // Enter that sends it (`keyed`), and the card is not judged on every key in between (each
                 // key let the card go quiet, read its old report again and ask the model about it once
-                // more). A dialog on the screen takes the keys as its answer
+                // more). A dialog on the screen takes the keys as its answer: they are no words
+                // waiting in its box (see `Rt::writing`)
                 if rt.attn {
                     rt.issue = None;
+                } else {
+                    rt.keyed.push_str(&text);
                 }
-                rt.keyed.push_str(&text);
+                rt.keyed_at = Some(Instant::now());
                 let bytes = if paste { term::paste_payload(rt.parser.screen(), &text) } else { text.into_bytes() };
                 t.send_bytes(&p, &bytes);
             }

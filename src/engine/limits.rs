@@ -123,6 +123,13 @@ impl Engine {
     pub(super) fn limit_wake(&mut self, id: &str) {
         let exe = self.boot.exe.clone();
         let Some(rt) = self.rt.get_mut(id) else { return };
+        if rt.alive && rt.writing(Instant::now()) {
+            // the person is writing into it: it is told to carry on once they have sent that (or taken it out)
+            if let Some(l) = rt.limit.as_mut() {
+                l.until = l.until.min(now_ms());
+            }
+            return;
+        }
         let Some(was) = rt.limit.take() else { return };
         rt.ui = true;
         self.state_dirty = true;

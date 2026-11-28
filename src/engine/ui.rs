@@ -163,6 +163,8 @@ impl Engine {
         });
         // (set afterwards: the macro above is at its recursion limit)
         v["held"] = json!(rt.held.as_ref().map(|(h, why)| json!({"id": h, "name": self.node(h).map(|n| n.name.clone()), "why": why})));
+        // what is queued on it waits for what the person is typing into its terminal
+        v["held_typing"] = json!(rt.held_typing);
         // a queued prompt's card joins its agent when the agent takes it up, or stays (merge.rs)
         if let Some(n) = node.filter(|n| n.kind() == Kind::Step) {
             v["joins"] = json!(self.joins(id, &n.host));

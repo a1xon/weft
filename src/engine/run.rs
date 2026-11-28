@@ -63,6 +63,13 @@ impl Engine {
         // asleep at its usage limit: nothing is judged, and nothing queued is typed (the CLI drops it);
         // likewise while it is being ended (it is started again for what is queued, resume.rs)
         let limited = rt.limit.is_some() || rt.retiring.is_some();
+        // the person is writing into its box: weft's paste would land in their words, and its Enter
+        // send what they have not finished. What weft has for it waits for them
+        let writing = rt.writing(now);
+        if rt.held_typing != (writing && has_q) {
+            rt.held_typing = writing && has_q;
+            rt.ui = true;
+        }
         rt.set_status(next);
         // a turn marker on a screen that has not moved for a while: is it on the pane too?
         if rt.needs_check(now) {
@@ -73,9 +80,14 @@ impl Engine {
             // wait for drive_typing, or for the limit to reset (`tick_limits`)
         } else if armed && !finished && finish == Finish::Idle && !attn && !reading && quiet >= fin_d && (has_cur || !has_q) {
             if !self.bring_down(id, &agent, now) {
-                self.on_silence(id, has_q);
+                self.on_silence(id, has_q, writing);
             }
-        } else if has_q && !attn && can_type && (finish == Finish::Exit || (!has_cur && (finished || !armed || next == Status::Idle))) {
+        } else if has_q
+            && !attn
+            && can_type
+            && !writing
+            && (finish == Finish::Exit || (!has_cur && (finished || !armed || next == Status::Idle)))
+        {
             self.pump(id);
         }
     }
@@ -115,7 +127,9 @@ impl Engine {
     /// An agent that was told to report with a command and goes quiet without doing so is over after
     /// the grace period, never reminded (the person found the reminders senseless). Anything else (a
     /// person chatting with an agent, a request that weft verifies itself) is over when the screen says so.
-    fn on_silence(&mut self, id: &str, has_q: bool) {
+    /// While the person is `writing` into its box, what weft would say to it (a check, the status
+    /// line it left out) waits: nothing is asked yet.
+    fn on_silence(&mut self, id: &str, has_q: bool, writing: bool) {
         enum Act {
             Settle,
             Done,
@@ -150,6 +164,7 @@ impl Engine {
                                 *waiting = Some(Waiting { what, checks: 0, holding: true });
                                 Act::Hold
                             }
+                            Some(w) if w.holding && w.checks < max_checks && writing => Act::Hold,
                             Some(w) if w.holding && w.checks < max_checks => {
                                 // the quiet it asked for is over: wake it
                                 w.checks += 1;
@@ -168,6 +183,7 @@ impl Engine {
                             }
                         },
                         // only a step whose answer a flow takes is asked again: a lone card is just quiet
+                        None if c.rule && !c.asked && !c.lone && writing => Act::Hold,
                         None if c.rule && !c.asked && !c.lone => {
                             c.asked = true;
                             let text = words::missing_status();
