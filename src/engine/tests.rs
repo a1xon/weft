@@ -1996,21 +1996,24 @@ fn a_view_scrolled_up_is_brought_down_before_its_silence_is_judged() {
     let at = |s: u64| t0 + Duration::from_secs(s);
     e.eval("a", at(0));
     assert!(e.rt["a"].scrolled);
+    // the person may be reading up there: left alone for 20 s of quiet
     e.eval("a", at(5));
+    assert!(!e.rt["a"].bottomed && !e.rt["a"].finished, "a view scrolled up is left to be read");
+    e.eval("a", at(21));
     let c = e.rt["a"].cur.as_ref().unwrap();
     assert!(e.rt["a"].bottomed && !c.asked && c.extra.is_empty(), "the view is brought down, nothing is typed");
     assert!(!e.rt["a"].finished && e.rt["a"].issue.is_none(), "nothing is judged on the view scrolled up");
     // Ctrl+End: the end of the report comes into sight, and that is what is judged
     paint(&mut e, &bottom);
-    e.eval("a", at(6));
+    e.eval("a", at(22));
     assert!(!e.rt["a"].scrolled && !e.rt["a"].bottomed);
-    e.eval("a", at(10));
+    e.eval("a", at(26));
     assert_eq!(e.rt["a"].issue.as_deref(), Some("should I write the migration for row 4204?"));
     assert!(!e.rt["a"].cur.as_ref().unwrap().asked, "no reminder");
     // the person scrolls up to read what it asks: the card waits for them, their view is left alone
     paint(&mut e, &scrolled);
-    e.eval("a", at(11));
-    e.eval("a", at(60));
+    e.eval("a", at(27));
+    e.eval("a", at(80));
     assert!(e.rt["a"].scrolled && !e.rt["a"].bottomed);
 
     // a row that only looks like the marker: one key, one more quiet spell, then judged as before
@@ -2019,9 +2022,9 @@ fn a_view_scrolled_up_is_brought_down_before_its_silence_is_judged() {
     e.flow.nodes[0].agent = "claude".into();
     paint(&mut e, &scrolled);
     e.eval("a", at(0));
-    e.eval("a", at(5));
+    e.eval("a", at(21));
     assert!(e.rt["a"].bottomed && !e.rt["a"].cur.as_ref().unwrap().asked);
-    e.eval("a", at(10));
+    e.eval("a", at(26));
     assert!(e.rt["a"].cur.as_ref().unwrap().asked, "no status line in sight after the key: asked for it");
 }
 

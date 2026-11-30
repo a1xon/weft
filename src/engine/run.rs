@@ -79,7 +79,7 @@ impl Engine {
         if typing || limited {
             // wait for drive_typing, or for the limit to reset (`tick_limits`)
         } else if armed && !finished && finish == Finish::Idle && !attn && !reading && quiet >= fin_d && (has_cur || !has_q) {
-            if !self.bring_down(id, &agent, now) {
+            if !self.bring_down(id, &agent, quiet, now) {
                 self.on_silence(id, has_q, writing);
             }
         } else if has_q
@@ -92,6 +92,9 @@ impl Engine {
         }
     }
 
+/// How long a view scrolled up stays where the person left it before weft brings it down.
+const READ_SCROLLED: Duration = Duration::from_secs(20);
+
     /// The person scrolled the agent's own view up (the wheel on its card's terminal) and it stayed
     /// there when the turn ended: its last lines, the status line with them, are out of sight, and
     /// what the screen shows is an older part of the transcript (rubbermetrics-website n1043,
@@ -99,11 +102,16 @@ impl Engine {
     /// judged the view is brought down, once, and the judgment waits for the screen that shows. Only
     /// then: a person reading a card that rests, or that waits for them, is left where they are. A
     /// row that only looks like the marker costs one key and one more quiet spell.
-    fn bring_down(&mut self, id: &str, agent: &str, now: Instant) -> bool {
+    /// It waits for `READ_SCROLLED` of quiet first: a person who scrolled up to read is not pulled
+    /// down after three seconds (2026-11-30).
+    fn bring_down(&mut self, id: &str, agent: &str, quiet: Duration, now: Instant) -> bool {
         let key = self.cfg.agents.get(agent).map(|a| a.bottom_key.clone()).unwrap_or_default();
         let Some(rt) = self.rt.get_mut(id) else { return false };
         if !rt.scrolled || rt.bottomed || key.is_empty() {
             return false;
+        }
+        if quiet < Self::READ_SCROLLED {
+            return true;
         }
         if let (Some(pane), Some(t)) = (rt.pane.as_deref(), self.tmux.as_ref()) {
             t.send_key(pane, &key);
