@@ -194,6 +194,38 @@ pub struct Node {
     pub each_of: String,
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub part: u32,
+    /// Text changed by hand on a website that this draft collects until the person says done in
+    /// the page (see engine/collect.rs); its prompt says the changes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub collect: Option<Collected>,
+}
+
+/// The text changes a card collects from a website (the extension's edit mode): weft does not
+/// write them itself (a framework renders the text, or it is a live website), an agent does.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(default)]
+pub struct Collected {
+    /// the site: `https://rubbermetrics.com`, `http://localhost:3000`
+    pub site: String,
+    pub items: Vec<CopyEdit>,
+}
+
+/// One text changed on a page: what the element said and what the person made it say.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+#[serde(default)]
+pub struct CopyEdit {
+    /// (given by weft: a change taken back names it)
+    pub id: u32,
+    pub url: String,
+    /// the page's `<html lang>`
+    pub lang: String,
+    /// `h2#hello`
+    pub label: String,
+    pub selector: String,
+    /// the component that renders it, as far as the page tells: `<Hello> src/components/Hello.vue`
+    pub comp: String,
+    pub before: String,
+    pub after: String,
 }
 
 /// Where a deploy step runs its command.

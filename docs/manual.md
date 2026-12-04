@@ -610,6 +610,31 @@ weft extension                 # once: then "Load unpacked" the folder it names 
   *source* shows the file as written, line by line, and marks lines there. The agent gets the file,
   per mark the selected text and the lines of the file it is on, as they are written, and is told
   to change the file.
+* **Edit text in place**: **`Alt+Shift+E`** (or *Edit text here (weft)* in the right-click menu,
+  which starts on the text you clicked) makes a page's text editable. Click a text and type, select
+  and type over it, delete; `Enter` (or a click elsewhere) keeps the change, `Esc` drops it,
+  `Ctrl+Z` takes the last one back (in the file too), `Esc` with nothing open stops. Links and
+  buttons do nothing meanwhile. Text of a **plain HTML file** is written into that file at once:
+  weft looks for it in the HTML files of the folder the page's server runs in (a `file://` page:
+  that file), the page's own file first, the same text twice there told apart by which one you
+  clicked; entities, line breaks and a word in bold stay, a template's `{{ … }}` is never written
+  over, and a server that reloads shows it. A text in several places asks which.
+* **Translated text, and live websites**: text a **framework** renders (Vue, React, Svelte, Astro:
+  templates, translated strings, data), text in no HTML file, and any text of a website with no
+  server of it on this machine (rubbermetrics.com, say) stays on the page as typed and goes onto
+  **one card per site** that collects the changes: a draft of Claude (Sonnet, reasoning high), its
+  prompt listing each change (before → after, the page, its language, the element, the
+  component). Change as much as you like, on as many pages of the site as you like (the same
+  element changed again is one change, `Ctrl+Z` takes one off the card); the bar counts them.
+  **done** (`Ctrl+Enter`) starts the card: its agent finds where each text comes from (most often a
+  translation message in the locale file of the language you saw it in), changes it, has Gemini
+  write all the other languages in one call for every changed message, checks what it wrote and
+  runs the repository's i18n checks. The card carries the launch pad's addenda and your library's
+  addendum on writing i18n strings with Gemini (`agy`), found by what it says. The board is the
+  one the page's server runs in; for a website the bar asks once which board collects for it.
+  Stopping edit mode leaves the changes on the card: done on any page of the site, or the card's
+  own run button, starts it later. On dev hosts and local files a page that reloads keeps editing,
+  and `Ctrl+Z` still takes back what was saved.
 
 **Prompt boxes a page asks for.** A page opened from this machine can have a prompt box wherever it
 wants one: say what should change right there, to a new agent (with its model and reasoning) or an
@@ -1050,6 +1075,7 @@ src/words.rs       everything weft says to an agent, and how it reads the status
 src/asks.rs        what an answer still asks the person, with answers to pick: a model's reading of it, and the rules that stand in
 src/client.rs      the small HTTP client the CLI commands use
 src/browser.rs     marks from the browser: the native messaging host, which board a page's server or a local file belongs to, `weft extension`
+src/pageedit.rs    text edited on a page (the extension's edit mode), written into the HTML file it came from, and taken back
 src/engine/        the single actor that owns all state
     mod.rs         the Engine, its events, the loop and its heartbeat
     state.rs       what is known per node while it runs (Rt), and what survives a restart
@@ -1080,6 +1106,7 @@ src/engine/        the single actor that owns all state
     ui.rs          what browsers are told, and the state file
     info.rs        the folders agents work in (branch, uncommitted files, sibling folders), each CLI's model list
     boards.rs      this board's live file, the other boards for the pages, open / rename / forget, shared settings
+    collect.rs     text changed on a website that weft does not write itself, collected on one card per site until done
     marks.rs       a mark from the browser becomes a card: a new agent set up like the launch pad's, or a queued prompt
     moves.rs       cards moved to another board: packed here, taken in there, a working agent's window moved along
 web/               index.html (the shell), css/*.css and js/*.js (joined in file order); dev.js (dev only)

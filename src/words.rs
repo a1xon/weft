@@ -754,6 +754,64 @@ pub fn marked(page: &crate::browser::Page, marks: &[crate::browser::Mark], log: 
     s
 }
 
+/// Text the person changed by hand on a website (the extension's edit mode), collected on one card
+/// until they say done (engine/collect.rs): each change, where it was seen, and how to make the
+/// site say it in every language. `addendum`: an addendum on i18n strings goes with the card and
+/// says how Gemini is called.
+pub fn collected(site: &str, items: &[crate::model::CopyEdit], addendum: bool) -> String {
+    let squash = |t: &str| t.split_whitespace().collect::<Vec<_>>().join(" ");
+    let host = site.split_once("://").map_or(site, |(_, h)| h);
+    let n = items.len();
+    if n == 0 {
+        return format!("Texts changed by hand on {host} (weft's edit mode in the browser) come here. None yet.\n");
+    }
+    let mut s = format!(
+        "I changed {} by hand on {host}, in the browser. Make the site say {}, in every language it has.\n\n",
+        if n == 1 { "a text".to_string() } else { format!("{n} texts") },
+        if n == 1 { "it" } else { "them" }
+    );
+    for (i, it) in items.iter().enumerate() {
+        let (before, after) = (squash(&it.before), squash(&it.after));
+        s += &format!("{}. ", i + 1);
+        if before.chars().count() + after.chars().count() <= 240 && !before.contains('"') && !after.contains('"') {
+            s += &format!("\"{before}\" -> \"{after}\"\n");
+        } else {
+            s += &format!("This text:\n{}became:\n{}", fenced("text", &before), fenced("text", &after));
+        }
+        let path = it.url.split_once("://").map_or(it.url.as_str(), |(_, r)| r.find('/').map_or("/", |k| &r[k..]));
+        let mut seen = vec![format!("on {path}")];
+        if !it.lang.trim().is_empty() {
+            seen.push(format!("language {}", it.lang.trim()));
+        }
+        if !it.label.is_empty() {
+            seen.push(it.label.clone());
+        }
+        if !it.comp.is_empty() {
+            seen.push(it.comp.clone());
+        }
+        s += &format!("   ({})\n", seen.join(", "));
+    }
+    let gemini = if addendum {
+        "as the addendum on i18n strings says"
+    } else {
+        "with the agy CLI: `agy -p \"<prompt>\"`, or the prompt piped in for a long one"
+    };
+    s += &format!(
+        "\nFor each text:\n\
+         - Find where it comes from. Most often a translation message: the locale file of the language it was seen in holds the \
+         text as it was (search for it there). Otherwise a template, a component or data. Change it there to the new text, word for \
+         word; keep the key, placeholders and markup. A text that is in several places: change those that show what I changed.\n\
+         - A translation message: the other languages follow, the source language too when I changed another one. Collect every \
+         message whose meaning changed, then have Gemini write all their other languages in one call for all of them ({gemini}): \
+         per message the key, the text before and after, where it is shown, and what each language says now.\n\
+         - Check what Gemini wrote before you use it (placeholders exactly, the terms the site uses, the repository's rules for \
+         copy and translations), then put it into the locale files.\n\n\
+         Then check the whole: the repository's i18n tests or checks, valid files, the same keys in every language. Report per \
+         text where it was and what it says now in each language.\n"
+    );
+    s
+}
+
 /// A prompt written in a box the page itself put there (prompts.js, `data-weft-prompt`): the page,
 /// the place, the pictures shown there and what the page says about it. The page's words are data
 /// about the place, not the task: the task is what the person wrote above them.
@@ -1315,6 +1373,35 @@ mod tests {
             "{t}"
         );
     }
+
+    #[test]
+    fn text_changed_on_a_website_is_asked_for_in_every_language_with_gemini_writing_the_others() {
+        use crate::model::CopyEdit;
+        let item = |url: &str, before: &str, after: &str, comp: &str| CopyEdit {
+            url: url.into(),
+            lang: "de".into(),
+            label: "h2#hello".into(),
+            before: before.into(),
+            after: after.into(),
+            comp: comp.into(),
+            ..CopyEdit::default()
+        };
+        let one = [item("https://rubbermetrics.com/de/rubbers?x=1", "Willkommen  zurück", "Willkommen daheim", "<Hello> app/components/Hello.vue")];
+        let t = collected("https://rubbermetrics.com", &one, true);
+        assert!(t.starts_with("I changed a text by hand on rubbermetrics.com, in the browser. Make the site say it, in every language"), "{t}");
+        assert!(t.contains("1. \"Willkommen zurück\" -> \"Willkommen daheim\"\n   (on /de/rubbers?x=1, language de, h2#hello, <Hello> app/components/Hello.vue)\n"), "{t}");
+        assert!(t.contains("in one call for all of them (as the addendum on i18n strings says)"), "{t}");
+        assert!(t.contains("Report per text"), "{t}");
+        // more than one, a long one; no addendum: the CLI is named
+        let long = "Wir liefern in alle Länder der EU. ".repeat(6);
+        let two = [one[0].clone(), item("http://localhost:3000/", &long, &long.replace("EU", "Welt"), "")];
+        let t = collected("http://localhost:3000", &two, false);
+        assert!(t.starts_with("I changed 2 texts by hand on localhost:3000, in the browser. Make the site say them,"), "{t}");
+        assert!(t.contains("2. This text:\n```text\nWir liefern") && t.contains("```\nbecame:\n```text\n"), "{t}");
+        assert!(t.contains("Welt.\n```\n   (on /, language de, h2#hello)\n"), "{t}");
+        assert!(t.contains("`agy -p \"<prompt>\"`"), "{t}");
+    }
+
     #[test]
     fn a_mark_in_a_pdf_says_the_file_the_page_and_the_text() {
         use crate::browser::{Mark, Page, PageLog, PdfAt, PdfDoc};

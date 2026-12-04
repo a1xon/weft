@@ -14,6 +14,7 @@ mod dev; // dev: the page follows edits to web/ while weft's UI is worked on
 mod engine;
 mod launch;
 mod model;
+mod pageedit;
 mod server;
 mod term;
 mod tmux;
@@ -208,6 +209,7 @@ fn extension() -> Result<i32, String> {
     println!("Then on any page: Alt+Shift+W (or the weft button), click what is wrong (drag for an area),");
     println!("say what you want, ctrl+enter. The card lands on the board whose folder the page's server runs in.");
     println!("Select text first to mark it; drop a .md file on the browser to view and mark selections.");
+    println!("Alt+Shift+E edits a page's text in place: an HTML file is written at once, the rest goes to an agent.");
     Ok(0)
 }
 

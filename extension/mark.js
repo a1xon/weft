@@ -118,7 +118,7 @@
   <div class="ui">
     <div class="hov"></div><div class="tag"></div><div class="drag"></div>
     <div class="marks"></div>
-    <div class="hint">${doc ? doc.hint : 'click to mark · drag for an area · <b>↑ ↓</b> bigger / smaller · <b>esc</b> stop'}</div>
+    <div class="hint">${doc ? doc.hint : 'click to mark · drag for an area · <b>↑ ↓</b> bigger / smaller · <b>esc</b> stop · <b>alt+shift+e</b> edits text'}</div>
     <div class="box"><div class="in">
       <div class="hd"><span class="logo">◇ weft</span><span class="cnt"></span><button class="ib fold" title="fold the box">▾</button><button class="ib x" title="close (esc)">✕</button></div>
       <div class="body">
@@ -823,11 +823,10 @@
     ['pointerdown', onDown], ['pointermove', onMove], ['pointerup', onUp], ['keydown', onKey],
     ['mousedown', block], ['mouseup', block], ['click', block], ['dblclick', block], ['contextmenu', block], ['auxclick', block],
   ];
-  function open() {
+  function attach() {
     document.documentElement.appendChild(host);
     for (const [k, f] of listeners) addEventListener(k, f, true);
     fonts();
-    more();
   }
   function close() {
     stopPicking();
@@ -847,10 +846,13 @@
   globalThis.__weftMark = {
     // the button (or Alt+Shift+W) again: mark another, stop picking, or come back
     again() {
-      if (!host.isConnected) { open(); return; }
+      if (!host.isConnected) { attach(); more(); return; }
       if (picking) { stopPicking(); if (!marks.length) close(); return; }
       more();
     },
+    // picking: edit mode leaves the page to it (the open box takes only its own keys and clicks)
+    active: () => host.isConnected && picking,
   };
-  open();
+  attach();
+  more();
 })();

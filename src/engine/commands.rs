@@ -477,6 +477,21 @@ pub enum Cmd {
     /// agent starts on `text` (in `cwd`, `agent` or the person's last one; `draft`: only placed),
     /// or the agent `to` is asked. `model` / `effort`: what the person picked in the browser (absent:
     /// as the launch pad has them for a new agent, as it runs for an agent on the board).
+    /// Text changed by hand on a website (the extension's edit mode) that weft does not write
+    /// itself: `add` puts it on the draft that collects them for `site` (one made when there is
+    /// none), `undo` takes one back, `done` starts the draft; none of them: what it has so far
+    /// (see collect.rs).
+    Collect {
+        site: String,
+        #[serde(default)]
+        cwd: Option<String>,
+        #[serde(default)]
+        add: Option<crate::model::CopyEdit>,
+        #[serde(default)]
+        undo: Option<super::collect::Undo>,
+        #[serde(default)]
+        done: bool,
+    },
     Mark {
         text: String,
         #[serde(default)]
@@ -604,6 +619,7 @@ impl Engine {
             Cmd::Here {} => json!({"ok": true}),
             Cmd::Writing { ids } => self.cmd_writing(client, ids),
             Cmd::ArchiveHold { on } => self.cmd_archive_hold(on),
+            Cmd::Collect { site, cwd, add, undo, done } => self.cmd_collect(site, cwd, add, undo, done),
             Cmd::Mark { text, to, agent, cwd, draft, model, effort } => {
                 self.cmd_mark(text, to, agent, cwd, draft, super::marks::Tune { model, effort })
             }

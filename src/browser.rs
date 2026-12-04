@@ -49,6 +49,7 @@ const FILES: &[(&str, &[u8])] = &[
     ("md-open.js", include_bytes!("../extension/md-open.js")),
     ("tune.js", include_bytes!("../extension/tune.js")),
     ("prompts.js", include_bytes!("../extension/prompts.js")),
+    ("edit.js", include_bytes!("../extension/edit.js")),
     ("pdfjs/LICENSE", include_bytes!("../extension/pdfjs/LICENSE")),
     ("mdit/LICENSE", include_bytes!("../extension/mdit/LICENSE")),
     // weft's own fonts, for the box and the viewers
@@ -309,6 +310,11 @@ fn write_message(out: &mut impl Write, v: &Value) -> std::io::Result<()> {
 async fn handle(req: Value) -> Value {
     match req["op"].as_str().unwrap_or("") {
         "boards" => boards_reply(req["url"].as_str().unwrap_or("")),
+        // text changed right on the page (edit.js), written into its HTML file, and taken back
+        "edit" => crate::pageedit::edit(&req),
+        "unedit" => crate::pageedit::unedit(&req),
+        // text weft does not write itself, collected on a card of the board (engine/collect.rs)
+        "collect" => collect(req).await.unwrap_or_else(|e| json!({"ok": false, "error": e})),
         "send" => match serde_json::from_value::<Send>(req) {
             Ok(s) => send(s).await.unwrap_or_else(|e| json!({"ok": false, "error": e})),
             Err(e) => json!({"ok": false, "error": format!("not understood: {e}")}),
@@ -437,6 +443,46 @@ async fn send(mut s: Send) -> Result<Value, String> {
               "typed": r["typed"], "host": r["host"], "board": name, "url": boards::url(&info, None)}))
 }
 
+/// A text change for the card that collects them for the page's site, one taken back, done (the
+/// card starts), or what the card has so far: the board's daemon asked (woken for a change, not
+/// for a look).
+async fn collect(req: Value) -> Result<Value, String> {
+    let dir = PathBuf::from(req["board"].as_str().unwrap_or(""));
+    let known = boards::all().iter().any(|b| b.dir == dir);
+    if !known && !(req["new_board"] == json!(true) && dir.is_dir()) {
+        return Err(format!("{} is not a weft board", dir.display()));
+    }
+    let site = req["site"].as_str().unwrap_or("").trim();
+    if site.is_empty() {
+        return Err("which site?".into());
+    }
+    let cwd = req["cwd"].as_str().map(str::trim).filter(|c| !c.is_empty());
+    let cmd = json!({"op": "collect", "site": site, "cwd": cwd, "add": req["add"], "undo": req["undo"], "done": req["done"] == json!(true)});
+    let look = req["add"].is_null() && req["undo"].is_null() && req["done"] != json!(true);
+    let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+    let mut info = if look {
+        match client::find_running(&dir).filter(|i| Path::new(&i.dir) == dir) {
+            Some(i) => i,
+            None => return Ok(json!({"ok": true, "card": null, "count": 0})),
+        }
+    } else {
+        boards::ensure(&dir, &exe, false).await?
+    };
+    let r = match client::call_at(info.port, &info.token, cmd.clone()) {
+        // a daemon of an older build does not collect yet: replaced by this one, as `weft` in a
+        // terminal would (its agents keep running), then asked again
+        Err(e) if !look && (e.contains(" 422") || e.contains(" 400")) => {
+            info = boards::ensure(&dir, &exe, true).await?;
+            client::call_at(info.port, &info.token, cmd)?
+        }
+        Err(e) if look => return Ok(json!({"ok": true, "card": null, "count": 0, "error": e})),
+        r => r?,
+    };
+    let mut r = r;
+    r["url"] = json!(boards::url(&info, None));
+    Ok(r)
+}
+
 fn card_name(info: &client::Info, id: &str) -> String {
     let Ok(r) = client::call_at(info.port, &info.token, json!({"op": "ls"})) else { return String::new() };
     r["nodes"].as_array().into_iter().flatten().find(|n| n["id"] == json!(id)).and_then(|n| n["name"].as_str()).unwrap_or("").to_string()
@@ -545,6 +591,11 @@ pub(crate) fn file_path(url: &str) -> Option<PathBuf> {
     if !path.starts_with('/') {
         return None;
     }
+    Some(PathBuf::from(percent_decoded(path)?))
+}
+
+/// `%xx` escapes of an address read (`a%20b` -> `a b`); a `%` that starts none stays.
+pub(crate) fn percent_decoded(path: &str) -> Option<String> {
     let b = path.as_bytes();
     let mut out = Vec::with_capacity(b.len());
     let mut i = 0;
@@ -561,11 +612,11 @@ pub(crate) fn file_path(url: &str) -> Option<PathBuf> {
             }
         }
     }
-    Some(PathBuf::from(String::from_utf8(out).ok()?))
+    String::from_utf8(out).ok()
 }
 
 /// The port of a page served from this machine.
-fn local_port(url: &str) -> Option<u16> {
+pub(crate) fn local_port(url: &str) -> Option<u16> {
     let (scheme, rest) = url.split_once("://")?;
     let authority = rest.split(['/', '?', '#']).next()?;
     let authority = authority.rsplit_once('@').map_or(authority, |(_, a)| a);
@@ -590,7 +641,7 @@ fn local_port(url: &str) -> Option<u16> {
 }
 
 /// The folder a process works in.
-fn cwd_of(pid: u32) -> Option<PathBuf> {
+pub(crate) fn cwd_of(pid: u32) -> Option<PathBuf> {
     if Path::new("/proc/self").exists() {
         return std::fs::read_link(format!("/proc/{pid}/cwd")).ok();
     }
@@ -605,7 +656,7 @@ fn lsof(args: &[&str]) -> Option<String> {
 }
 
 /// The process (of this user) that listens on a TCP port of this machine.
-fn listener(port: u16) -> Option<u32> {
+pub(crate) fn listener(port: u16) -> Option<u32> {
     if !Path::new("/proc/net/tcp").exists() {
         // no /proc (macOS)
         return lsof(&["-nP", &format!("-iTCP:{port}"), "-sTCP:LISTEN", "-t"])?.lines().next()?.trim().parse().ok();
@@ -637,7 +688,7 @@ fn listener(port: u16) -> Option<u32> {
 }
 
 /// The top of the git repository a folder is in.
-fn repo_root(dir: &Path) -> Option<PathBuf> {
+pub(crate) fn repo_root(dir: &Path) -> Option<PathBuf> {
     let out = std::process::Command::new("git")
         .args(["-C", &dir.to_string_lossy(), "rev-parse", "--show-toplevel"])
         .stderr(std::process::Stdio::null())
@@ -647,7 +698,7 @@ fn repo_root(dir: &Path) -> Option<PathBuf> {
     (out.status.success() && !p.is_empty()).then(|| PathBuf::from(p))
 }
 
-fn tilde(p: &Path) -> String {
+pub(crate) fn tilde(p: &Path) -> String {
     match p.strip_prefix(home()) {
         Ok(rest) => format!("~/{}", rest.display()),
         Err(_) => p.display().to_string(),

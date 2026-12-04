@@ -101,15 +101,20 @@ impl Engine {
         let (model, effort) = (tuned("model", model), tuned("effort", effort));
         let mut node = json!({"agent": agent, "prompt": text, "draft": draft, "addenda": self.chosen_addenda()});
         self.tune_agent(&mut node, &agent, &model, &effort);
-        // where it works: where the marked page's server runs, else the folder new agents start in
+        self.place_from_browser(&mut node, cwd);
+        self.cmd_node_add(node, None, !draft)
+    }
+
+    /// A new card from the browser: where it works (where the page's server runs, else the folder
+    /// new agents start in) and where it goes (beside the card made last, like a prompt from the bar).
+    pub(super) fn place_from_browser(&self, node: &mut Value, cwd: Option<String>) {
         let dir = match cwd.filter(|c| !c.trim().is_empty()) {
             Some(c) => Some(self.abs_dir(&c)),
-            None => prefs["here"][self.boot.dir.to_string_lossy().as_ref()].as_str().map(|d| self.abs_dir(d)),
+            None => self.cfg.prefs["here"][self.boot.dir.to_string_lossy().as_ref()].as_str().map(|d| self.abs_dir(d)),
         };
         if let Some(d) = dir.filter(|d| *d != self.boot.dir && d.is_dir()) {
             node["cwd"] = json!(d.to_string_lossy());
         }
-        // beside the card made last, like a prompt from the bar
         let (x, y) = match self.flow.nodes.last() {
             Some(n) => (n.x + card_w(n) + 150.0, n.y),
             None => (0.0, 0.0),
@@ -117,7 +122,6 @@ impl Engine {
         let (x, y) = self.free_spot(x, y);
         node["x"] = json!(x);
         node["y"] = json!(y);
-        self.cmd_node_add(node, None, !draft)
     }
 
     /// Ask an agent on the board: now when it is free, else as a card queued after its work. A

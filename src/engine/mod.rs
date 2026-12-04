@@ -36,6 +36,7 @@ mod archive;
 mod boards;
 mod checks;
 mod ci;
+mod collect;
 mod commands;
 mod deploy;
 mod each;
