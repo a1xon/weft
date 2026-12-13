@@ -101,6 +101,7 @@ function applyFlow(nodes, edges) {
     if (S.selEdge === id) { S.selEdge = null; buildEdgeBar(); }
   }
   drawAllEdges();
+  updateKanbanBadges();
   updateKanbanLinks();
   folderSpread();   // (whether cards say which folder they work in depends on all of them)
   for (const id of S.nodes.keys()) renderNode(id);

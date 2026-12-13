@@ -662,7 +662,8 @@ extension's native messaging host (only this extension may), and `weft` talks to
 Click **kanban** in the top bar or press **K** on the canvas. The number counts open cards.
 Use **+** in a column to capture a title and optional notes. Enter on the title saves it.
 Drag cards to reorder or move them. Click a title to edit it, move it with the column picker
-or delete it. **Expand** gives long lists more space. **Esc** folds the board away.
+or delete it. **Expand** gives long lists more space. **Esc** or a click on empty canvas folds the
+board away (a pan, a box selection or a drag from a port leaves it open).
 
 Every project starts with **Ideas**, **To do**, **In progress** and **Done**. Use **···** on a
 column to rename or move it. You can add columns and remove empty custom ones. The four starting
@@ -678,8 +679,19 @@ columns keep their IDs and roles when renamed. The project saves this list in
   an agent onto a card. Hover over the Kanban button on the way to unfold it. The attachment shows
   status and takes you to the node when clicked. It sends no prompt, starts no conversation and
   leaves the column as you chose it. Open the card and choose **No attachment** to unlink it.
-  Deleting the card leaves the node running. Nodes in the archive or moved off this canvas show
-  as off canvas.
+  Deleting the card leaves the node running. A node in the archive shows as *archived*: a click
+  opens the archive at it. A node moved off this canvas shows as *off canvas*.
+
+The board and the canvas point at each other:
+
+- A node with cards carries a small Kanban mark in its header, in the colour of the card's column
+  (a number when several cards use it). Click it, or *show on Kanban* in the node's menu, to unfold
+  the board with its cards flashing.
+- *add to Kanban* in a node's menu makes a card for it: its name, its prompt as the description,
+  attached, in In progress while it works, Done once it finished, else To do. It starts nothing.
+- Selecting a node marks its cards on the board.
+- An attached agent's card has **answer** (when it waits for you), **result** and **term**: each
+  folds the board, centres the node and opens its question, its result or its terminal.
 
 ### Import feedback
 
@@ -689,6 +701,7 @@ Run these in the project while its daemon is running. The CLI writes JSON to std
 weft todo
 weft todo add "Show both delivery prices" --column todo
 weft todo add "Feedback 42" --body - --key feedback/42 < feedback.txt
+weft todo add "Review n12" --node n12 --column doing
 ```
 
 The default destination is Ideas. A repeated key returns the existing card ID with
@@ -716,7 +729,7 @@ Importing a card never runs its text. Review external feedback before using it a
 | Action | Fields |
 | --- | --- |
 | `list` | Returns `board.columns` and `board.cards` in display order. Filter cards by `column`. |
-| `add` | `title` and optional `body`, `column`, `key`. Titles and keys take up to 240 characters each, descriptions up to 16,000. |
+| `add` | `title` and optional `body`, `column`, `key`, `node` (a node on this canvas, attached without starting it). Titles and keys take up to 240 characters each, descriptions up to 16,000. |
 | `edit` | Card `id` and any of `title`, `body`, `column`, `node`. Empty node detaches. |
 | `move` | Card `id`, `column`, optional `before` card ID in that column. Omit to append. |
 | `delete` | Card `id`. |

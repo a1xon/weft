@@ -80,10 +80,25 @@ canvas.addEventListener('pointerdown', e => {
   select([]);
   const sx = e.clientX, sy = e.clientY, ox = S.v.x, oy = S.v.y;
   canvas.classList.add('panning');
-  const mv = ev => { S.v.x = ox + ev.clientX - sx; S.v.y = oy + ev.clientY - sy; applyView(); };
-  const up = () => { canvas.classList.remove('panning'); removeEventListener('pointermove', mv); };
+  // A click on blank canvas folds Kanban. A pan (even one that ends where it started) keeps it open.
+  let click = e.button === 0 && !kanbanEl.hidden;
+  const mv = ev => {
+    if (ev.pointerId !== e.pointerId) return;
+    if (Math.hypot(ev.clientX - sx, ev.clientY - sy) >= 5) click = false;
+    S.v.x = ox + ev.clientX - sx; S.v.y = oy + ev.clientY - sy; applyView();
+  };
+  const up = ev => {
+    if (ev.pointerId !== e.pointerId) return;
+    canvas.classList.remove('panning');
+    removeEventListener('pointermove', mv);
+    removeEventListener('pointerup', up);
+    removeEventListener('pointercancel', up);
+    if (click && ev.type === 'pointerup' && canvas.contains(ev.target) &&
+        Math.hypot(ev.clientX - sx, ev.clientY - sy) < 5) toggleKanban(false);
+  };
   addEventListener('pointermove', mv);
-  addEventListener('pointerup', up, { once: true });
+  addEventListener('pointerup', up);
+  addEventListener('pointercancel', up);
 });
 canvas.addEventListener('dblclick', e => {
   if (e.target.closest('.nw, .ed, .jn')) return;

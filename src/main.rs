@@ -48,7 +48,7 @@ USAGE
                              (--keep leaves the agents running in tmux)
   weft ls                    list nodes and their status
   weft todo                  print this project’s Kanban as JSON
-  weft todo add <title> [--body <text|->] [--column <id>] [--key <id>]
+  weft todo add <title> [--body <text|->] [--column <id>] [--key <id>] [--node <id>]
                              add a card (default ideas). A key makes retries safe.
   weft send <node> <text|->  message an agent: typed now if it is free, else queued
         [--queue|--now]      force queueing / force typing immediately
@@ -89,7 +89,7 @@ fn dir_from(args: &[String]) -> Result<PathBuf, String> {
 
 /// A small, non-executing surface for importers. Text on stdin always belongs to the card.
 fn todo_command(args: &[String]) -> Result<i32, String> {
-    let usage = "usage: weft todo [add <title> [--body <text|->] [--column <id>] [--key <id>]]";
+    let usage = "usage: weft todo [add <title> [--body <text|->] [--column <id>] [--key <id>] [--node <id>]]";
     let mut cmd = json!({"op":"kanban","action":"list"});
     if !args.is_empty() && args != ["list"] {
         if args.first().map(String::as_str) != Some("add") || args.len() < 2 {
@@ -104,7 +104,7 @@ fn todo_command(args: &[String]) -> Result<i32, String> {
                     std::io::stdin().read_to_string(&mut text).map_err(|e| e.to_string())?;
                     cmd["body"] = json!(text.trim_end());
                 }
-                "--body" | "--column" | "--key" => cmd[&flag[2..]] = json!(value),
+                "--body" | "--column" | "--key" | "--node" => cmd[&flag[2..]] = json!(value),
                 _ => return Err(usage.into()),
             }
         }

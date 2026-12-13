@@ -81,8 +81,45 @@ const todo = (...args) => JSON.parse(cp.execFileSync(process.env.WEFT_UI_BIN, ['
     await p.screenshot({path:W+'/kanban.png'});
     await btn('Resize Kanban').click(); assert(await p.locator('#kanban.large').count());
     await p.keyboard.press('Escape'); assert(await p.locator('#kanban').isHidden());
-    assert.deepEqual(errors,[]);
     console.log('PASS start with model and reasoning, automatic Done, reload and collapse');
+    // the canvas and the board point at each other
+    assert.equal(await p.locator('.nw[data-id=n2] .kbadge').getAttribute('data-col'), 'done');
+    assert.equal(await p.locator('.nw[data-id=n1] .kbadge').getAttribute('data-col'), 'todo');
+    await p.locator('.nw[data-id=n1] .kbadge').click();
+    await wait('[data-card=k1].kflash');
+    assert(await p.locator('[data-card=k1].ksel').count());
+    assert(!(await p.locator('[data-card=k2].ksel').count()));
+    const blank = async (dx = 0) => {
+      const c = await p.locator('#canvas').boundingBox(), x = c.x + c.width - 60, y = c.y + c.height - 140;
+      await p.mouse.move(x, y); await p.mouse.down(); await p.mouse.move(x - dx, y, { steps: 6 }); await p.mouse.up();
+    };
+    await btn('Resize Kanban').click(); assert(!(await p.locator('#kanban.large').count()));
+    await blank(80); assert(await p.locator('#kanban').isVisible(), 'a pan keeps Kanban open');
+    await blank(); assert(await p.locator('#kanban').isHidden(), 'a click on blank canvas folds Kanban');
+    await p.click('#bKanban');
+    await card('k2').getByRole('button', { name: 'Read its result (r)' }).click();
+    await wait('#reader');
+    assert(await p.locator('#kanban').isHidden());
+    assert(await p.evaluate(() => primary() === 'n2'));
+    await p.keyboard.press('Escape'); await p.locator('#reader').waitFor({ state: 'hidden' });
+    await p.evaluate(() => req('node_add',{node:{name:'Loose idea',agent:'claude',x:900,y:350}}));
+    await wait('.nw[data-id=n3]');
+    assert(await p.locator('.nw[data-id=n3] .kbadge').isHidden());
+    await p.evaluate(() => centerOn('n3'));
+    const box = await p.locator('.nw[data-id=n3] .hd').boundingBox();
+    await p.mouse.click(box.x + 30, box.y + 10, { button: 'right' });
+    await p.locator('.menu .mi', { hasText: 'add to Kanban' }).click();
+    await wait('.nw[data-id=n3] .kbadge');
+    const k3 = todo().board.cards.find(c => c.node === 'n3');
+    assert.deepEqual([k3.title, k3.column, k3.follow], ['Loose idea', 'todo', false]);
+    assert(await p.evaluate(() => !S.rt.get('n3')?.alive));
+    await p.mouse.click(box.x + 30, box.y + 10, { button: 'right' });
+    await p.locator('.menu .mi', { hasText: 'show on Kanban' }).click();
+    await wait('[data-card=' + k3.id + '].kflash');
+    await p.keyboard.press('Escape');
+    assert.throws(() => todo('add', 'Bad', '--node', 'n99'), /no such canvas node/);
+    assert.deepEqual(errors,[]);
+    console.log('PASS node badges, show on Kanban, selection, blank click folds, quick result, add a node to Kanban');
   } catch (e) {
     await p.screenshot({path:W+'/error.png'});
     console.error('Screenshot in',W,await p.locator('#toasts').innerText());

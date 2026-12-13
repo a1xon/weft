@@ -52,7 +52,7 @@ function portMenu(id, side, x, y) {
 }
 function nodeMenu(id, x, y) {
   const n = S.nodes.get(id), r = S.rt.get(id), k = kindOf(n);
-  const items = [];
+  const items = kanbanNodeItems(id);
   if (r && r.status === 'failed' && S.fixOn) items.push(...fixItems(id));
   if (r && r.limit) items.push(...limitItems(id));
   if (k === 'agent' && n.agent === 'step') {

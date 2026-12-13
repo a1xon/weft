@@ -15,6 +15,7 @@ function onArchive(m) {
   AR.groups = Array.isArray(m.groups) ? m.groups : null;
   for (const id of [...AR.full.keys()]) if (!archOn() || !AR.groups.some(g => g.id === id)) AR.full.delete(id);
   renderArch();
+  updateKanbanArchive();
   for (const [id, n] of S.nodes) renderFiling(id, n, S.rt.get(id));
   const g = m.filed && archOn() && AR.groups.find(x => x.id === m.filed);
   if (!g) return;
@@ -116,7 +117,7 @@ function archDetail(g) {
   return h('div', { class: 'adet' }, g.nodes.map(n => {
     const f = full && full.find(x => x.id === n.id);
     const asked = ((f ? f.asked || f.prompt : n.asked) || '').trim(), out = ((f ? f.out : n.out) || '').trim();
-    return h('div', { class: 'acard' },
+    return h('div', { class: 'acard', 'data-node': n.id },
       h('div', { class: 'ach' }, h('span', { class: 'ak', html: ICON[kindIcon(n)] || ICON.done }), h('b', {}, n.name),
         h('span', { class: 'atag' }, n.agent === 'git' ? 'git · ' + (n.git_op || 'commit & push') : agentTag(n.agent))),
       asked && n.agent !== 'note' ? h('div', { class: 'aask' }, asked) : null,

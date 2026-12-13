@@ -352,6 +352,7 @@ function placeEdgeBar() {
 function select(ids) {
   if (ids.length !== 1 || !S.sel.has(ids[0])) S.omniMode = 'then';
   S.sel = new Set(ids); S.selEdge = null;
+  markKanbanSelection();
   for (const [id, el] of nodeEls) el.root.classList.toggle('sel', S.sel.has(id));
   for (const e of S.edges.values()) styleEdge(e);
   buildEdgeBar();

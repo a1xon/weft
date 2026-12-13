@@ -25,6 +25,7 @@ function onKanban(board) {
   kButton.hidden = !board;
   if (!board) return toggleKanban(false);
   $('b', kButton).textContent = board.error ? '!' : board.cards.filter(c => c.column !== 'done').length || '';
+  updateKanbanBadges();
   if (!kanbanEl.hidden && !KB.drag) renderKanban();
 }
 function renderKanban() {
@@ -63,6 +64,7 @@ function renderKanban() {
   lanes.scrollLeft = x;
   for (const list of lanes.querySelectorAll('.klist')) list.scrollTop = scroll.get(list.dataset.column) || 0;
   updateKanbanLinks();
+  markKanbanSelection();
 }
 function columnOptions(e, col, index) {
   const cols = KB.board.columns, r = e.currentTarget.getBoundingClientRect(), id = col.id;
@@ -80,10 +82,11 @@ function kanbanCard(c) {
   const el = h('article', { class: 'kcard', draggable: 'true', 'data-card': c.id },
     h('button', { class: 'ktitle', title: c.body || c.title, onclick: open }, c.title),
     h('div', { class: 'kfoot' }, c.node
-      ? h('button', { class: 'klink', 'data-node': c.node, onclick: () => {
-          if (!S.nodes.has(c.node)) return open();
-          toggleKanban(false); select([c.node]); centerOn(c.node);
-        } })
+      ? [h('button', { class: 'klink', 'data-node': c.node, onclick: () => {
+          if (S.nodes.has(c.node)) return kGo(c.node);
+          if (archGroupOf(c.node)) return showInArchive(c.node);
+          open();
+        } }), h('span', { class: 'kacts', 'data-node': c.node })]
       : [kButtonAt('◎ attach', 'Attach a node', () => editKanbanCard(c, 'attach')),
          kButtonAt('▷ start', 'Start a task', () => editKanbanCard(c, 'start'), 'kstart')]));
   el.ondragstart = ev => {
@@ -98,14 +101,95 @@ function kanbanCard(c) {
 function updateKanbanLinks() {
   if (kanbanEl.hidden) return;
   for (const link of kanbanEl.querySelectorAll('.klink')) {
-    const id = link.dataset.node, n = S.nodes.get(id), state = S.rt.get(id)?.status || '';
-    const title = n ? 'Show ' + n.name + tuneTag(n) : 'Open card to change attachment';
-    if (link.title === title && link.dataset.state === state) continue;
-    const label = !n ? id : n.name === $('.ktitle', link.closest('.kcard')).textContent ? n.agent + ' · ' + id : n.name;
-    link.replaceChildren(h('span', {}, '◎ ' + label), h('span', {}, n ? state : 'off canvas'));
+    const id = link.dataset.node, n = S.nodes.get(id), filed = !n && archGroupOf(id);
+    const state = n ? S.rt.get(id)?.status || '' : filed ? 'archived' : 'off';
+    const title = n ? 'Show ' + n.name + tuneTag(n) : filed ? 'Show it in the archive' : 'Open card to change attachment';
+    const key = title + '\u0001' + state + '\u0001' + !!S.rt.get(id)?.out;
+    if (link._key === key) continue;
+    link._key = key;
+    const name = n ? n.name : filed ? filed.nodes.find(x => x.id === id)?.name || id : id;
+    const label = name === $('.ktitle', link.closest('.kcard')).textContent ? (n ? n.agent + ' · ' : '') + id : name;
+    link.replaceChildren(h('span', {}, '◎ ' + label), h('span', {}, n ? state : filed ? 'archived' : 'off canvas'));
     link.dataset.state = state;
     link.title = title;
+    kanbanActs(link.nextElementSibling, id, n, state);
   }
+}
+/* What the attached agent can be asked from its card: answer it, read its result, open its terminal. */
+function kanbanActs(el, id, n, state) {
+  if (!el) return;
+  const agent = n && kindOf(n) === 'agent' && n.agent !== 'step';
+  el.replaceChildren(...nn([
+    agent && state === 'attention' ? kButtonAt('answer', 'It waits for you: answer it', () => kGo(id, () => focusPlea(id) || openFly(id, 'result')), 'kask') : null,
+    n && S.rt.get(id)?.out ? kButtonAt('result', 'Read its result (r)', () => kGo(id, () => openFly(id, 'result'))) : null,
+    agent ? kButtonAt('term', 'Open its terminal (enter)', () => kGo(id, () => openFocus(id))) : null,
+  ]));
+}
+/* From a card to its node: fold the board away, show the node, then do what was asked. */
+function kGo(id, then) {
+  toggleKanban(false); select([id]); centerOn(id);
+  if (then) setTimeout(then, 60);
+}
+const kCardsOf = id => KB.board && !KB.board.error ? KB.board.cards.filter(c => c.node === id) : [];
+const kColumn = id => KB.board.columns.find(c => c.id === id)?.title || id;
+const archGroupOf = id => archOn() && AR.groups.find(g => g.nodes.some(n => n.id === id));
+function showInArchive(id) {
+  const g = archGroupOf(id); if (!g) return;
+  toggleKanban(false); openArch(); AR.unfold = g.id; renderArchPanel(); archFull(g.id);
+  requestAnimationFrame(() => {
+    const el = archEl.panel.querySelector(`.acard[data-node="${CSS.escape(id)}"]`);
+    if (!el) return;
+    el.scrollIntoView({ block: 'center' }); el.classList.add('kflash');
+    setTimeout(() => el.classList.remove('kflash'), 1600);
+  });
+}
+/* From a node to its cards: unfold the board and bring them into view. */
+function showNodeOnKanban(id) {
+  const cards = kCardsOf(id); if (!cards.length) return;
+  select([id]);
+  toggleKanban(true);
+  const els = cards.map(c => kanbanEl.querySelector(`.kcard[data-card="${CSS.escape(c.id)}"]`)).filter(Boolean);
+  els[0]?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  for (const el of els) { el.classList.remove('kflash'); void el.offsetWidth; el.classList.add('kflash'); }
+  setTimeout(() => els.forEach(el => el.classList.remove('kflash')), 1600);
+}
+/* The Kanban mark in a node's header: which cards it works for, in the colour of their column. */
+function updateKanbanBadges() {
+  for (const [id, el] of nodeEls) {
+    const cards = kCardsOf(id), b = el.kanban; if (!b) continue;
+    const key = cards.map(c => c.id + c.column + c.title).join('|');
+    if (b._key === key) continue;
+    b._key = key;
+    b.hidden = !cards.length;
+    if (!cards.length) continue;
+    const open = cards.find(c => c.column !== 'done') || cards[0];
+    b.dataset.col = open.column;
+    b.lastChild.textContent = cards.length > 1 ? String(cards.length) : '';
+    b.title = 'On Kanban: ' + cards.map(c => `${c.title} (${kColumn(c.column)})`).join(', ') + ' · click to show';
+    b.setAttribute('aria-label', b.title);
+  }
+}
+function updateKanbanArchive() { updateKanbanLinks(); }
+/* Selecting a node lights up its cards on the board, so the two views point at each other. */
+function markKanbanSelection() {
+  if (!KB.board || KB.board.error) return;
+  const sel = new Set(KB.board.cards.filter(c => c.node && S.sel.has(c.node)).map(c => c.id));
+  for (const el of kanbanEl.querySelectorAll('.kcard')) el.classList.toggle('ksel', sel.has(el.dataset.card));
+}
+/* The node's menu: its cards, or put it on the board as a card of its own. */
+function kanbanNodeItems(id) {
+  if (!KB.board || KB.board.error) return [];
+  const n = S.nodes.get(id), cards = kCardsOf(id);
+  if (!n || n.agent === 'note') return [];
+  if (cards.length) return [{ label: 'show on Kanban', hint: cards.length > 1 ? cards.length + ' cards' : kColumn(cards[0].column), run: () => showNodeOnKanban(id) }, { sep: true }];
+  return [{ label: 'add to Kanban', hint: 'a card attached to it', run: () => addNodeToKanban(id) }, { sep: true }];
+}
+async function addNodeToKanban(id) {
+  const n = S.nodes.get(id), st = S.rt.get(id)?.status || '';
+  const column = ['busy', 'starting', 'attention'].includes(st) ? 'doing' : st === 'done' ? 'done' : 'todo';
+  const title = (n.name || id).replace(/[\x00-\x1f\x7f]+/g, ' ').trim().slice(0, 240) || id;
+  const r = await kRequest('add', { title, body: (n.prompt || '').slice(0, 16000), column, node: id });
+  if (r.ok) toast('ok', `On Kanban in ${kColumn(column)}.`, { action: { label: 'show', run: () => showNodeOnKanban(id) } });
 }
 function dragKanban(e, list, drop = false) {
   if (!KB.drag) return;

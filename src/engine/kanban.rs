@@ -49,6 +49,8 @@ pub enum Action {
         column: Option<String>,
         #[serde(default)]
         key: String,
+        #[serde(default)]
+        node: String,
     },
     Edit {
         id: String,
@@ -171,12 +173,15 @@ impl Engine {
         let mut answer = json!({"ok":true});
         match action {
             List => unreachable!(),
-            Add { title, body, column, key } => {
+            Add { title, body, column, key, node } => {
                 let key = if key.is_empty() { key } else { label(key, 240)? };
                 if !key.is_empty() {
                     if let Some(c) = board.cards.iter().find(|c| c.key == key) {
                         return Ok(json!({"ok":true,"id":c.id,"created":false}));
                     }
+                }
+                if !node.is_empty() && self.node(&node).is_none() {
+                    return Err("no such canvas node".into());
                 }
                 let column = column.unwrap_or_else(|| "ideas".into());
                 board.column(&column)?;
@@ -188,7 +193,7 @@ impl Engine {
                     title: label(title, 240)?,
                     body: details(body)?,
                     column,
-                    node: String::new(),
+                    node,
                     key,
                     revision: 1,
                     follow: false,
@@ -395,6 +400,24 @@ mod tests {
         assert_eq!(e.kanban_json()["cards"][2]["column"], "todo");
         ask(&mut e, json!({"action":"delete","id":"k3"}));
         assert!(e.node("n2").is_some());
+    }
+
+    #[test]
+    fn capturing_an_existing_node_is_a_single_inert_write() {
+        let mut e = engine();
+        let add = json!({"action":"add", "title":"From canvas", "node":"n1", "column":"doing"});
+        assert_eq!(ask(&mut e, add.clone())["ok"], false);
+        assert!(e.kanban_json()["cards"].as_array().unwrap().is_empty());
+        e.cmd_node_add(json!({"agent":"codex","prompt":"an existing task"}), None, false);
+        assert_eq!(ask(&mut e, add)["id"], "k1");
+        assert_eq!(e.flow.nodes.len(), 1);
+        assert!(e.rt["n1"].cur.is_none() && e.rt["n1"].queue.is_empty());
+        e.settle_as("n1", true, "finished".into(), false);
+        e.kanban = Kanban::load(&e.boot.dir);
+        let b = e.kanban_json();
+        assert_eq!(b["cards"][0]["node"], "n1");
+        assert_eq!(b["cards"][0]["column"], "doing");
+        assert_eq!(b["cards"][0]["follow"], false);
     }
 
     #[test]

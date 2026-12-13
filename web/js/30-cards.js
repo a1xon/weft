@@ -23,6 +23,8 @@ function mkNode(n) {
   const el = {};
   el.st = h('span', { class: 'st' });
   el.nm = h('span', { class: 'nm', title: 'double-click to rename' });
+  el.kanban = h('button', { class: 'kbadge', hidden: true, onclick: e => { e.stopPropagation(); showNodeOnKanban(n.id); } },
+    h('span', { html: $('#bKanban svg').outerHTML }), h('span'));
   el.ag = h('button', { class: 'ag', title: 'change what runs this' });
   el.fd = h('button', { class: 'fdtag', hidden: true });
   el.gear = h('button', { class: 'ib', title: 'options ( , )', html: ICON.gear });
@@ -51,7 +53,7 @@ function mkNode(n) {
   el.root = h('div', { class: 'nw', 'data-id': n.id },
     h('div', { class: 'node chamf' },
       // floats first: the name's text flows around them (right floats: first one is the rightmost)
-      h('div', { class: 'hd' }, el.st, el.gear, el.ag, el.fd, el.nm), el.ask, el.body,
+      h('div', { class: 'hd' }, el.st, el.gear, el.kanban, el.ag, el.fd, el.nm), el.ask, el.body,
       h('div', { class: 'ft' }, el.stx, el.q, el.bGo, el.bChg, el.bNo, el.bArm, el.bShip, el.bRun, el.bStop, el.bOpen)),
     el.pin, el.pout, el.ptalk, el.grip);
   nodeEls.set(n.id, el);

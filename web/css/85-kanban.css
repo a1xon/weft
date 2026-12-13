@@ -58,3 +58,23 @@
 @media(max-width:1100px){#bKanban span{display:none}#bKanban{padding:0 6px}}
 @media(max-width:820px){.ktools span{display:none}.kfields{flex-direction:column;align-items:stretch}
   #top{gap:6px;padding:0 6px}#top .acts{gap:4px}#top .acts>.btn{padding:0 6px}}
+/* the way between a node and its cards, both directions */
+.hd>.kbadge{float:right;margin-left:9px;height:var(--lh);display:flex;align-items:center;gap:3px;padding:0 4px;color:var(--kbc,var(--i2));
+  border:1px solid transparent;font:500 calc(11px*var(--fs)) var(--mono)}
+.hd>.kbadge[hidden]{display:none}
+.kbadge svg{width:13px;height:13px}
+.kbadge span:last-child:empty{display:none}
+.kbadge:hover{border-color:var(--kbc,var(--l3))}
+.kbadge[data-col=ideas]{--kbc:var(--vi)}
+.kbadge[data-col=todo]{--kbc:var(--cy)}
+.kbadge[data-col=doing]{--kbc:var(--am)}
+.kbadge[data-col=done]{--kbc:var(--gr)}
+.kfoot .klink{flex:1;min-width:0;width:auto}
+.kacts{display:flex;flex:none;gap:2px}
+.kacts:empty{display:none}
+.kacts .btn{color:var(--i2)}
+.kacts .btn:hover{color:var(--cy)}
+.kacts .kask{color:var(--vi)}
+.kcard.ksel{border-color:var(--cy2);box-shadow:inset 3px 0 0 var(--cy)}
+.kflash{animation:kflash 1.5s steps(6)}
+@keyframes kflash{0%,33%,66%{box-shadow:0 0 0 2px var(--cy)}17%,50%,83%{box-shadow:none}}
