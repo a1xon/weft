@@ -46,7 +46,13 @@ pub fn init(project: &Path) -> Option<&'static Path> {
 }
 
 fn dir() -> Option<&'static Path> {
-    DIR.get().and_then(|d| d.as_deref())
+    still_there(DIR.get().and_then(|d| d.as_deref()))
+}
+
+/// The source folder can be moved or deleted while the daemon runs (a renamed checkout): then the
+/// embedded page is served, not an empty one read from a folder that is gone.
+fn still_there(dir: Option<&Path>) -> Option<&Path> {
+    dir.filter(|d| d.join("index.html").is_file())
 }
 
 fn pick(project: &Path, env: Option<OsString>, boards: impl FnOnce() -> Vec<PathBuf>) -> Option<PathBuf> {
@@ -219,6 +225,17 @@ mod tests {
 
     fn repo() -> PathBuf {
         PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+    }
+
+    #[test]
+    fn a_source_folder_that_went_away_gives_the_embedded_page_back() {
+        let d = std::env::temp_dir().join(format!("weft-dev-gone-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        std::fs::write(d.join("index.html"), "<!doctype html>").unwrap();
+        assert_eq!(still_there(Some(&d)), Some(d.as_path()));
+        std::fs::remove_dir_all(&d).unwrap();
+        assert_eq!(still_there(Some(&d)), None);
+        assert_eq!(still_there(None), None);
     }
 
     /// A copy of `web/` to change, one per test (they run in parallel).
