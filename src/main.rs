@@ -47,6 +47,9 @@ USAGE
   weft stop [dir] [--keep]   quit: ends the daemon and every agent of the project
                              (--keep leaves the agents running in tmux)
   weft ls                    list nodes and their status
+  weft todo                  print this project’s Kanban as JSON
+  weft todo add <title> [--body <text|->] [--column <id>] [--key <id>]
+                             add a card (default ideas). A key makes retries safe.
   weft send <node> <text|->  message an agent: typed now if it is free, else queued
         [--queue|--now]      force queueing / force typing immediately
   weft result <node>         print an agent's latest result
@@ -84,6 +87,32 @@ fn dir_from(args: &[String]) -> Result<PathBuf, String> {
     p.canonicalize().map_err(|e| format!("{}: {e}", p.display()))
 }
 
+/// A small, non-executing surface for importers. Text on stdin always belongs to the card.
+fn todo_command(args: &[String]) -> Result<i32, String> {
+    let usage = "usage: weft todo [add <title> [--body <text|->] [--column <id>] [--key <id>]]";
+    let mut cmd = json!({"op":"kanban","action":"list"});
+    if !args.is_empty() && args != ["list"] {
+        if args.first().map(String::as_str) != Some("add") || args.len() < 2 {
+            return Err(usage.into());
+        }
+        cmd = json!({"op":"kanban","action":"add","title":args[1]});
+        for pair in args[2..].chunks(2) {
+            let [flag, value] = pair else { return Err(usage.into()) };
+            match flag.as_str() {
+                "--body" if value == "-" => {
+                    let mut text = String::new();
+                    std::io::stdin().read_to_string(&mut text).map_err(|e| e.to_string())?;
+                    cmd["body"] = json!(text.trim_end());
+                }
+                "--body" | "--column" | "--key" => cmd[&flag[2..]] = json!(value),
+                _ => return Err(usage.into()),
+            }
+        }
+    }
+    println!("{}", client::call(cmd)?);
+    Ok(0)
+}
+
 async fn real_main(args: Vec<String>) -> Result<i32, String> {
     let sub = args.first().map(|s| s.as_str()).unwrap_or("");
     let rest = if args.is_empty() { &[][..] } else { &args[1..] };
@@ -101,6 +130,7 @@ async fn real_main(args: Vec<String>) -> Result<i32, String> {
         "done" => report(rest, Report::Done),
         "issue" => report(rest, Report::Issue),
         "fail" => report(rest, Report::Fail),
+        "todo" => todo_command(rest),
         "ls" => {
             let r = client::call(json!({"op": "ls"}))?;
             for n in r["nodes"].as_array().cloned().unwrap_or_default() {

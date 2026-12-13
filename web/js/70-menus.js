@@ -231,7 +231,9 @@ async function spawnAt(agent0, x, y, opts = {}) {
     const d = opts.extra && 'cwd' in opts.extra ? opts.extra.cwd : cwdField(newDir());
     if (d) node.cwd = d;
   }
-  const r = await req('node_add', { node, from: opts.from || null, run: !!opts.run });
+  const r = opts.kanban
+    ? await req('kanban', { action: 'start', ...opts.kanban, node })
+    : await req('node_add', { node, from: opts.from || null, run: !!opts.run });
   if (!r.ok) { toast('err', r.error || 'could not add that'); return null; }
   if (opts.to) send('edge_add', { from: r.id, to: opts.to });
   if (k === 'agent') setAgent(agent);

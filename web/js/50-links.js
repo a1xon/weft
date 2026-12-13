@@ -7,7 +7,7 @@ function queueRt(m) {
     rtFrame = 0;
     for (const id of dirtyRt) renderRt(id);
     dirtyRt.clear();
-    renderTicker();
+    renderTicker(); updateKanbanLinks();
   });
 }
 const prevStatus = new Map();
@@ -101,6 +101,7 @@ function applyFlow(nodes, edges) {
     if (S.selEdge === id) { S.selEdge = null; buildEdgeBar(); }
   }
   drawAllEdges();
+  updateKanbanLinks();
   folderSpread();   // (whether cards say which folder they work in depends on all of them)
   for (const id of S.nodes.keys()) renderNode(id);
   $('#empty').hidden = S.nodes.size > 0;

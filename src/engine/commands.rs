@@ -33,6 +33,10 @@ pub enum SendMode {
 #[derive(Deserialize, Debug)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum Cmd {
+    Kanban {
+        #[serde(flatten)]
+        action: kanban::Action,
+    },
     NodeAdd {
         node: Value,
         #[serde(default)]
@@ -514,7 +518,8 @@ impl Cmd {
     pub(super) fn is_work(&self) -> bool {
         !matches!(
             self,
-            Cmd::Proj { .. }
+            Cmd::Kanban { action: kanban::Action::List }
+                | Cmd::Proj { .. }
                 | Cmd::Dirs { .. }
                 | Cmd::Models { .. }
                 | Cmd::Usage { .. }
@@ -533,6 +538,7 @@ impl Cmd {
 impl Engine {
     pub(super) fn cmd(&mut self, client: Option<u64>, cmd: Cmd) -> Value {
         match cmd {
+            Cmd::Kanban { action } => self.cmd_kanban(action).unwrap_or_else(|error| json!({"ok": false, "error": error})),
             Cmd::NodeAdd { node, from, run } => self.cmd_node_add(node, from, run),
             Cmd::NodeSet { id, patch } => self.cmd_node_set(id, patch),
             Cmd::NodeMove { moves } => self.cmd_node_move(moves),

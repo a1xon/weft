@@ -73,6 +73,7 @@ function renderWhere() {
 // coming back from an editor or a terminal: the folder has likely changed
 addEventListener('focus', () => send('proj'));
 function openPad() {
+  if (!kanbanEl.hidden) toggleKanban(false);
   closeFly(); closeMenu();
   pad.open = true; padEl.hidden = false; document.body.classList.add('padopen');
   renderPad();
@@ -380,7 +381,7 @@ function recall(ta, d) {
 const plainArrow = e => (e.key === 'ArrowUp' || e.key === 'ArrowDown') && !e.altKey && !e.ctrlKey && !e.metaKey && !e.shiftKey && !menuEl;
 function shake(box) { if (box) { box.classList.remove('nope'); void box.offsetWidth; box.classList.add('nope'); } }
 /* the pad and the bar show the same choices: a change made in one is drawn in both */
-function redrawPrompts() { renderPad(); omni._key = null; renderOmni(); }
+function redrawPrompts() { if (KB.controls) KB.controls(); renderPad(); omni._key = null; renderOmni(); }
 /* standard addenda: click to switch on, right-click to curate. While one is written the editor takes the row. */
 function addendaRow() {
   if (pad.ed) return pad.ed.el || addendumEditor(pad.ed);

@@ -292,6 +292,8 @@ impl Engine {
                 .map(|n| n.id.clone())
                 .chain(filed.flat_map(|g| g.cards.iter().map(|c| c.id.clone())))
                 .chain(legacy)
+                // Never let an unrelated new agent inherit an attachment to a removed node.
+                .chain(self.kanban.iter().flat_map(|b| b.linked_ids()))
                 .collect()
         }
     }
@@ -752,12 +754,13 @@ impl Engine {
         let now = now_ms();
         // the same ids where they are free (they are, unless the files were edited by hand)
         let mut taken = self.taken_ids(false);
+        let reserved = taken.len();
         taken.extend(g.nodes.iter().map(|n| n.id.clone()));
         let mut ids: HashMap<String, String> = HashMap::new();
         let mut order: Vec<String> = Vec::new();
         for mut n in std::mem::take(&mut g.nodes) {
             let old = n.id.clone();
-            if self.node(&old).is_some() {
+            if self.node(&old).is_some() || (foreign && taken[..reserved].contains(&old)) {
                 n.id = self.next_id("n", taken.iter().cloned());
                 taken.push(n.id.clone());
             }

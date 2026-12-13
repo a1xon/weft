@@ -172,6 +172,7 @@ function startTalk(e, fromId) {
     if (!moved) { moved = true; talkRubber.style.display = 'block'; $('#app').classList.add('talking'); }
     let t = cardAt(ev); if (t === fromId) t = null;
     if (t !== over) { mark(over, false); over = t; mark(over, true); }
+    kanbanTarget(ev);
     const tn = over && S.nodes.get(over);
     const q = tn && canTalk(tn) ? talkTop(tn) : toWorld(ev.clientX, ev.clientY);
     talkRubber.setAttribute('d', curveD(talkCurve(p0, q, nw(n), tn ? nw(tn) : NW)));
@@ -180,6 +181,7 @@ function startTalk(e, fromId) {
     removeEventListener('pointermove', mv);
     talkRubber.style.display = 'none'; $('#app').classList.remove('talking'); mark(over, false);
     if (!moved) return talkClick(fromId);
+    if (dropOnKanban(ev, fromId)) return;
     const t = cardAt(ev);
     if (!t || t === fromId) return;
     if (!canTalk(S.nodes.get(t))) return toast('warn', 'Only agents can talk to each other: not a command, a queued prompt, a check or a git step.');
@@ -197,7 +199,7 @@ function startTalk(e, fromId) {
 /* a plain click on the port: the log of its talks, or how to start one */
 function talkClick(id) {
   const t = [...S.talks.values()].find(x => x.a === id || x.b === id);
-  if (!t) return toast('info', 'Drag this onto another agent: the two coordinate while they work, and only they hear what they say.', { ms: 7000 });
+  if (!t) return toast('info', 'Drag this onto another agent to talk privately, or over Kanban and onto a card to attach this node.', { ms: 7000 });
   talkOpen = talkOpen === t.id ? null : t.id; drawTalks();
 }
 

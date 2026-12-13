@@ -36,6 +36,7 @@
     <div id="etaTop" hidden title="when the last agent says it will be done"><span class="el">ETA</span><b class="et">0:00</b><span class="en"></span></div>
     <div class="acts">
       <span class="live-dot" id="liveDot">live</span>
+      <button class="btn dim" hidden id="bKanban" aria-expanded="false" aria-controls="kanban" title="Kanban (K)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M1 2h3v7H1zM6.5 2h3v12h-3zM12 2h3v5h-3z"/></svg><span>kanban</span><b></b></button>
       <button class="btn" id="bNew" title="Start a task (N)"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M8 3v10M3 8h10"/></svg>new task</button>
       <div id="nets" aria-label="Networks you use most"></div>
       <button class="btn dim" id="bLib" title="Networks, standard prompts and addenda">library</button>
@@ -46,6 +47,8 @@
       <button class="btn dim" id="bQuit" title="Quit weft (Q)" aria-label="Quit"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="square"><path d="M8 2v6M4.6 4.4a5 5 0 1 0 6.8 0"/></svg></button>
     </div>
   </header>
+  <section id="kanban" aria-label="Kanban" hidden></section>
+  <div id="kEditor" role="dialog" aria-modal="true" aria-labelledby="kHeading" hidden></div>
   <div id="tray"></div>
   <div id="arch" hidden></div>
   <div id="gtree" hidden></div>

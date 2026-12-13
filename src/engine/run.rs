@@ -486,6 +486,9 @@ const READ_SCROLLED: Duration = Duration::from_secs(20);
             rt.ui = true;
         }
         self.set_status(id, if ok { Status::Done } else { Status::Failed });
+        if ok {
+            self.finish_kanban(id);
+        }
         self.state_dirty = true;
         let last_look: Vec<Check> =
             self.node(id).map(|n| n.checks.iter().filter(|c| c.kind == CheckKind::Changes).cloned().collect()).unwrap_or_default();

@@ -657,6 +657,77 @@ paths) and the page's context, marked as the page's words.
 The extension never learns a daemon's address or token: the browser starts `weft` itself as the
 extension's native messaging host (only this extension may), and `weft` talks to the board.
 
+## Kanban
+
+Click **kanban** in the top bar or press **K** on the canvas. The number counts open cards.
+Use **+** in a column to capture a title and optional notes. Enter on the title saves it.
+Drag cards to reorder or move them. Click a title to edit it, move it with the column picker
+or delete it. **Expand** gives long lists more space. **Esc** folds the board away.
+
+Every project starts with **Ideas**, **To do**, **In progress** and **Done**. Use **···** on a
+column to rename or move it. You can add columns and remove empty custom ones. The four starting
+columns keep their IDs and roles when renamed. The project saves this list in
+`.weft/kanban.json`. All windows see edits as they arrive. Resetting the flow leaves the list alone.
+
+- **Start** opens the card as a task. Review the title and description, pick the folder, agent,
+  model, reasoning level and permissions, then press **Start task**. The title and description
+  become the prompt with the usual addenda. The new node is attached and the card moves to
+  In progress. A successful result moves it to Done. A failure or question leaves it in progress.
+  Moving it to another column or changing the attachment stops automatic moves.
+- **Attach** picks a node already on this canvas. You can also drag from the round port on top of
+  an agent onto a card. Hover over the Kanban button on the way to unfold it. The attachment shows
+  status and takes you to the node when clicked. It sends no prompt, starts no conversation and
+  leaves the column as you chose it. Open the card and choose **No attachment** to unlink it.
+  Deleting the card leaves the node running. Nodes in the archive or moved off this canvas show
+  as off canvas.
+
+### Import feedback
+
+Run these in the project while its daemon is running. The CLI writes JSON to stdout.
+
+```sh
+weft todo
+weft todo add "Show both delivery prices" --column todo
+weft todo add "Feedback 42" --body - --key feedback/42 < feedback.txt
+```
+
+The default destination is Ideas. A repeated key returns the existing card ID with
+`created: false`, preserving edits and placement while that card exists. Keys are per project.
+An npm script can pass feedback on stdin without interpolating user text into a shell command.
+
+```js
+import { execFileSync } from 'node:child_process'
+function addFeedback(id, text) {
+  const args = ['todo', 'add', 'Feedback ' + id, '--body', '-', '--key', 'feedback/' + id]
+  return JSON.parse(execFileSync('weft', args, { input: text, encoding: 'utf8' }))
+}
+```
+
+The local HTTP API uses the same commands as the UI. POST JSON to `/api/cmd` with
+`Content-Type: application/json` and the project's `X-Weft-Token`. Inside a Weft agent the
+daemon URL and token are in `WEFT_URL` and `WEFT_TOKEN`. Use the CLI for imports from a script
+in a project directory. Keep the token local. It authorizes other commands including agent launches.
+Importing a card never runs its text. Review external feedback before using it as a prompt.
+
+```json
+{"op":"kanban","action":"add","title":"Feedback 42","body":"Larger type","key":"feedback/42"}
+```
+
+| Action | Fields |
+| --- | --- |
+| `list` | Returns `board.columns` and `board.cards` in display order. Filter cards by `column`. |
+| `add` | `title` and optional `body`, `column`, `key`. Titles and keys take up to 240 characters each, descriptions up to 16,000. |
+| `edit` | Card `id` and any of `title`, `body`, `column`, `node`. Empty node detaches. |
+| `move` | Card `id`, `column`, optional `before` card ID in that column. Omit to append. |
+| `delete` | Card `id`. |
+| `column_add`, `column_rename` | `title` up to 48 characters, plus column `id` for rename. |
+| `column_move`, `column_delete` | Column `id`, optional `before` column ID for moves. |
+| `start` | Explicitly runs an agent. Requires card `id`, `revision` and `node` with `agent` and optional `model`, `effort`, `cwd`, `yolo`, `addenda`, `x`, `y`. |
+
+Use column IDs `ideas`, `todo`, `doing`, `done` or the IDs from `list`. Include the last seen card
+`revision` on edit, move and delete to reject conflicting writes. Check `ok` in the response.
+Errors include an `error` message.
+
 ## Networks
 
 A network is a whole flow in one gesture: cards, their links, gates, git steps and watches. The two

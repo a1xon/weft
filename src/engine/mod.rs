@@ -48,6 +48,7 @@ mod graph;
 mod handover;
 mod history;
 mod info;
+mod kanban;
 mod limits;
 mod loose;
 mod marks;
@@ -344,6 +345,7 @@ pub struct Engine {
     last_save: Instant,
     /// finished work filed away (see archive.rs), where it is kept, and when the canvas is next
     /// looked over for work that is due there
+    kanban: Result<kanban::Kanban, String>,
     archive: Archive,
     archive_path: PathBuf,
     archive_look: u64,
@@ -393,6 +395,7 @@ impl Engine {
         let boards = Boards::new(boot.config_file.as_deref());
         let usage = usage::Usages::new(boot.config_file.as_ref().map(|_| state_dir().join("usage.json")));
         let mut e = Engine {
+            kanban: kanban::Kanban::load(&boot.dir),
             boot,
             flow,
             cfg,

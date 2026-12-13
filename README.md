@@ -39,6 +39,7 @@ themselves, and the agents keep running. The script checks tmux, git, PATH and t
 
 | Key / gesture | Does |
 | --- | --- |
+| `K` / kanban | [plan work](docs/manual.md#kanban), attach existing nodes or launch a task with a model and reasoning level |
 | type + `Ctrl+Enter` | a new agent with that prompt (`Enter` is a new line) |
 | type in the bottom bar | a message to the selected agent (queued if it is busy) |
 | drag a card's ◇ onto another card | link them: the result is handed on (several links into one card = wait for all) |
@@ -57,6 +58,7 @@ every prompt. A card that goes quiet is never taken as done.
 
 ```
 weft [dir]            open the canvas          weft ls                  nodes and status
+weft todo              list Kanban as JSON    weft todo add <title>    capture an idea
 weft new [dir]        a board of its own       weft send <node> <text>  prompt an agent
 weft app [dir]        in its own window        weft result|read <node>  its result / terminal
 weft desktop          dock entry (Linux)       weft run | retry <node>  run the flow / a card again

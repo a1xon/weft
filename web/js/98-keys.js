@@ -30,7 +30,7 @@ function shortcuts() {
     ['drag a finished flow’s first card', 'the whole flow comes along'], ['  + ctrl', 'just that card'],
     ['shift+click, shift+drag', 'select several'], ['g', 'gather the selection into one agent'],
     ['right-click anything', 'what it can do'], ['ctrl+o', 'the folder new agents (or the selected) work in'], ['/', 'commands and standard prompts'], ['@', 'insert another agent’s result'],
-    ['enter  r  ,', 'terminal / result / options'], ['t  f', 'tidy / fit'], ['del  ctrl+z', 'delete / undo'], ['q', 'quit weft'],
+    ['k', 'toggle Kanban'], ['enter  r  ,', 'terminal / result / options'], ['t  f', 'tidy / fit'], ['del  ctrl+z', 'delete / undo'], ['q', 'quit weft'],
   ];
   popup(rows.map(([a, b]) => ({ label: a, hint: b, run() {} })), innerWidth / 2 - 240, 70);
 }
@@ -38,6 +38,10 @@ function shortcuts() {
 addEventListener('keydown', e => {
   const t = e.target, tag = (t.tagName || '').toLowerCase();
   const typing = tag === 'input' || tag === 'textarea' || tag === 'select';
+  if (!kEditor.hidden) {
+    if (e.key === 'Escape') { e.preventDefault(); if (menuEl) closeMenu(); else closeCardEditor(); }
+    return;
+  }
   if ((e.key === 'k' || e.key === 'K') && (e.ctrlKey || e.metaKey)) { e.preventDefault(); omniTa.focus(); setPrompt(omniTa, '/'); return; }   // (its input opens the commands)
   if ((e.key === 'o' || e.key === 'O') && (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey) { e.preventDefault(); folderKey(); return; }
   if (e.key === 'z' && (e.ctrlKey || e.metaKey) && !typing) { e.preventDefault(); return undo(); }
@@ -54,11 +58,16 @@ addEventListener('keydown', e => {
     if (!focusEl.hidden) return closeFocus();   // (only with something over the terminal: its own keys never get here, see 96-terminal.js)
     if (!readerEl.hidden && focusEl.hidden) return closeReader();
     if (pad.open) return padEsc();
+    if (!kanbanEl.hidden) return toggleKanban(false);
     if (S.fly && !typing) return closeFly();
     if (!typing) select([]);
     return;
   }
-  if (typing || !focusEl.hidden || !modal.hidden || pad.open) return;
+  if (!typing && !e.ctrlKey && !e.metaKey && !e.altKey && e.key.toLowerCase() === 'k' &&
+      focusEl.hidden && modal.hidden && readerEl.hidden && !$('#bKanban').hidden) {
+    e.preventDefault(); return toggleKanban();
+  }
+  if (typing || !focusEl.hidden || !modal.hidden || pad.open || t.closest?.('#kanban,#bKanban')) return;
   if (!readerEl.hidden) return readerKey(e);
   const p = primary();
   if ((e.key === 'n' || e.key === 'N') && !e.ctrlKey && !e.metaKey && !e.altKey) { e.preventDefault(); return openPad(); }

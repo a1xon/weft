@@ -46,7 +46,7 @@ function mkNode(n) {
   el.bShip = h('button', { class: 'fb', hidden: true, title: 'commit what is there and push now' }, 'ship now');
   el.pin = h('div', { class: 'port in', title: 'input: click to add a step before this one, drag to link another agent in' });
   el.pout = h('div', { class: 'port out', title: 'what next: click to continue this agent, hand over or branch. Drag onto an agent to link, drag to empty canvas to spawn one there' });
-  el.ptalk = h('div', { class: 'port talk', title: 'talk: drag onto another agent and the two coordinate directly while they work (only they hear it)' });
+  el.ptalk = h('div', { class: 'port talk', title: 'Drag onto another agent to talk privately, or onto Kanban to attach this node to a card.' });
   el.grip = h('div', { class: 'grip', title: 'drag to resize: more of the terminal and the result. Double-click: the default size' });
   el.root = h('div', { class: 'nw', 'data-id': n.id },
     h('div', { class: 'node chamf' },

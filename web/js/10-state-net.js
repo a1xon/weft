@@ -37,6 +37,7 @@ function req(op, args = {}, wait = 8000) {
 function onMsg(m) {
   switch (m.t) {
     case 'state': loadState(m); break;
+    case 'kanban': onKanban(m.board); break;
     case 'flow': applyFlow(m.nodes, m.edges); applyTalks(m.talks); break;
     case 'talk': onTalk(m); break;
     case 'rt': queueRt(m); break;
@@ -111,6 +112,7 @@ function loadState(m) {
   applyTalks(m.flow.talks);
   for (const id of S.nodes.keys()) renderRt(id);
   onArchive({ groups: m.archive });
+  onKanban(m.kanban);
   applyView();
   renderTicker(); renderOmni(); renderWhere(); renderNetChips();
   applyBootAt();
