@@ -1188,7 +1188,7 @@ fn codex_0_170_screens_read_as_codex_draws_them() {
         r.read_screen(cfg, Instant::now());
         (r.work, r.turn, r.attn)
     };
-    let under = "\u{bb} Ask Codex to do anything\n  GPT-6.2-Sol ultra \u{b7} /home/piet/Documents/bytecraftProjects/2026/agenticCanvas2/some/deeper/folder \u{b7}\n  Run command, compare diameters\n  \u{2190} for agents \u{b7} ? for shortcuts";
+    let under = "\u{bb} Ask Codex to do anything\n  GPT-6.2-Sol ultra \u{b7} /home/piet/Documents/bytecraftProjects/2026/weft/some/deeper/folder \u{b7}\n  Run command, compare diameters\n  \u{2190} for agents \u{b7} ? for shortcuts";
     let busy = format!("\u{203a} Run the shell command sleep 8\n\n\u{2022} I'll run the command.\n\n\u{2022} Working (4s \u{2022} esc to interrupt) \u{b7} 1 background terminal running \u{b7} /ps to view\n\n{under}");
     assert_eq!(seen(&busy), (true, true, false));
     let done = format!("\u{2022} Ran sleep 8; echo hi\n  \u{2514} hi\n\n  Worked for 14s \u{2022} 5:42 PM\n\n{under}");

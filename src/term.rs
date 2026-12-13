@@ -777,7 +777,7 @@ mod tests {
             "",
             "\u{203a} Ask Codex to do anything",
             "",
-            "  GPT-6.2-Sol low \u{b7} /tmp/claude-1000/-home-piet-Documents-bytecraftProjects-2026-agenticCanvas2/273e6abd-366b-",
+            "  GPT-6.2-Sol low \u{b7} /tmp/claude-1000/-home-piet-Documents-bytecraftProjects-2026-weft/273e6abd-366b-",
             "  400b-98ed-196a0748c67b/scratchpad/cx \u{b7} List Mars moons and radii",
             "  \u{2190} for agents \u{b7} ? for shortcuts",
         ]
