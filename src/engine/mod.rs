@@ -50,6 +50,7 @@ mod history;
 mod info;
 mod kanban;
 mod limits;
+mod links;
 mod loose;
 mod marks;
 mod merge;
@@ -714,6 +715,7 @@ impl Engine {
             Ev::Cmd { cmd: Cmd::Log { dir, branch, n, show, remote }, reply, .. } => self.cmd_log(dir, branch, n, show, remote, reply),
             Ev::Cmd { cmd: Cmd::CpDiff { id, n }, reply, .. } => self.cmd_cp_diff(id, n, reply),
             Ev::Cmd { cmd: Cmd::DirtDiff { top, path }, reply, .. } => self.cmd_dirt_diff(top, path, reply),
+            Ev::Cmd { cmd: Cmd::TermLinks { id }, reply, .. } => self.cmd_term_links(id, reply),
             // (a sleeping board's daemon takes a moment to come up)
             Ev::Cmd { cmd: Cmd::BoardOpen { dir, window }, reply, .. } => self.cmd_board_open(dir, window, reply),
             Ev::Boards(list) => self.on_boards(list),

@@ -91,13 +91,82 @@ function openFocus(id) {
     const col = r0 && termCols ? Math.min(termCols - 1, Math.max(0, Math.floor((e.clientX - r0.left) / (r0.width / termCols)))) : 0;
     send('wheel', { id: S.focus, n, row, col });
   }, { passive: false });
+  /* a link in the text: a click opens it (a drag over it still selects) */
+  termEl.addEventListener('click', e => {
+    const a = e.target.closest && e.target.closest('[data-href]');
+    if (!a || !getSelection().isCollapsed) return;
+    e.preventDefault();
+    openTermLink(a.dataset.href);
+  });
+  tlinks = { id, map: new Map(), asked: 0, miss: false };
+  askTermLinks();
   updateFocusHead();
   send('watch', { id });
   setTimeout(termFocus, 30);
 }
+/* ------------------------------------------------------------ links in the terminal
+   Codex shows a markdown link by its label alone (underlined, no address, no OSC 8 in tmux): the
+   daemon reads the labels and where they go from its session log (links.rs). Here an underlined
+   run that is such a label, and any web address in the text, becomes clickable. */
+let tlinks = null;
+const TLINK_URL = /https?:\/\/[^\s<>()\[\]`"']+[^\s<>()\[\]`"'.,;:!?]/g;
+async function askTermLinks() {
+  const t = tlinks; if (!t) return;
+  t.asked = Date.now(); t.miss = false;
+  const r = await req('term_links', { id: t.id });
+  if (tlinks !== t || !r || !r.ok) return;
+  t.map = new Map((r.links || []).map(([l, href]) => [l, href]));
+  markTermLinks();
+}
+function markTermLinks() {
+  const t = tlinks; if (!t || !termEl) return;
+  for (let i = 0; i < rowEls.length; i++) {
+    const row = rowEls[i];
+    /* underlined runs: a label, or the parts of one the terminal wrapped onto two rows */
+    for (const u of row.querySelectorAll('i.U')) {
+      if (u.dataset.href) continue;
+      const tx = u.textContent.trim(); if (!tx) continue;
+      let href = t.map.get(tx);
+      if (!href) {
+        const next = u === row.lastElementChild && rowEls[i + 1] && rowEls[i + 1].querySelector('i.U');
+        const prev = !u.previousSibling && i > 0 && rowEls[i - 1].lastElementChild;
+        if (next && !next.previousSibling) href = t.map.get(tx + ' ' + next.textContent.trim());
+        if (!href && prev && prev.matches('i.U')) href = t.map.get(prev.textContent.trim() + ' ' + tx);
+        if (!href && /^https?:\/\//.test(tx)) href = tx;
+      }
+      if (href) { u.dataset.href = href; u.classList.add('tl'); u.title = tlinkTitle(href); }
+      else if (tx.length > 1 && !/^https?:/.test(tx)) t.miss = true;
+    }
+    /* web addresses in plain text */
+    if (!row.textContent.includes('://')) continue;
+    const walk = document.createTreeWalker(row, NodeFilter.SHOW_TEXT), found = [];
+    for (let n; (n = walk.nextNode());) if (n.nodeValue.includes('://') && !n.parentNode.closest('[data-href]')) found.push(n);
+    for (const n of found) {
+      const v = n.nodeValue, parts = []; let at = 0, m;
+      TLINK_URL.lastIndex = 0;
+      while ((m = TLINK_URL.exec(v))) {
+        if (m.index > at) parts.push(v.slice(at, m.index));
+        parts.push(h('span', { class: 'tl', 'data-href': m[0], title: tlinkTitle(m[0]) }, m[0]));
+        at = TLINK_URL.lastIndex;
+      }
+      if (!parts.length) continue;
+      if (at < v.length) parts.push(v.slice(at));
+      n.replaceWith(...parts);
+    }
+  }
+  /* a label not known yet: the agent may have written it just now (asked again at most every 2 s) */
+  if (t.miss && Date.now() - t.asked > (t.map.size ? 2000 : 10000)) askTermLinks();
+}
+function tlinkTitle(href) { return (/^(https?|mailto):/i.test(href) ? 'open ' : 'open with its program: ') + href; }
+async function openTermLink(href) {
+  if (/^(https?|mailto):/i.test(href)) { window.open(href, '_blank', 'noopener'); return; }
+  const r = await req('open_link', { path: href });
+  if (!r || !r.ok) toast('err', (r && r.error) || 'could not open it');
+  else toast('info', `opened ${href.split('/').pop() || href}`, { ms: 2500 });
+}
 function closeFocus() {
   if (S.focus) send('watch', { id: null });
-  S.focus = null; focusEl.hidden = true; focusEl.replaceChildren(); termEl = termIn = null;
+  S.focus = null; focusEl.hidden = true; focusEl.replaceChildren(); termEl = termIn = null; tlinks = null;
 }
 function termFocus() { if (termIn && document.activeElement !== termIn) termIn.focus({ preventScroll: true }); }
 function updateFocusHead() {
@@ -128,6 +197,7 @@ function onScreen(m) {
   if (!termMouse) wheelUp = 0;
   focusEl._refs.badge.hidden = !m.scroll && !wheelUp;
   if (m.rowsd.length && !termInFrame) termInFrame = requestAnimationFrame(placeTermIn);
+  if (m.rowsd.length) markTermLinks();
 }
 /* the field stands on the cursor (once a frame at most): what an input method shows while it puts a
    letter together, and its list of candidates, belong there */

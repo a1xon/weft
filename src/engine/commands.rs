@@ -282,6 +282,15 @@ pub enum Cmd {
         id: String,
         n: u32,
     },
+    /// The links an agent wrote that its terminal shows by their label alone (answered by itself:
+    /// see `Engine::handle` and links.rs).
+    TermLinks {
+        id: String,
+    },
+    /// Open a file or folder a link in a terminal points at, with the desktop's program for it.
+    OpenLink {
+        path: String,
+    },
     /// What is uncommitted in one file of a work tree, as a diff (answered by itself: see `Engine::handle`).
     DirtDiff {
         top: String,
@@ -569,7 +578,7 @@ impl Engine {
             Cmd::Models { agent, force } => self.cmd_models(agent, force),
             Cmd::Usage { agent, again } => self.cmd_usage(agent, again),
             // (these answer when their job is done: `Engine::handle` gives them the caller's reply)
-            Cmd::Log { .. } | Cmd::CpDiff { .. } | Cmd::DirtDiff { .. } | Cmd::BoardOpen { .. } | Cmd::CardMove { .. } => {
+            Cmd::Log { .. } | Cmd::CpDiff { .. } | Cmd::DirtDiff { .. } | Cmd::TermLinks { .. } | Cmd::BoardOpen { .. } | Cmd::CardMove { .. } => {
                 json!({"ok": false, "error": "it answers by itself"})
             }
             Cmd::CardTake { pack, wins, from, board } => self.cmd_card_take(pack, wins, from, board),
@@ -605,6 +614,7 @@ impl Engine {
             Cmd::Done { id, ok, text, issue } => self.cmd_done(id, ok, text, issue),
             Cmd::Skip { id } => self.cmd_skip(id),
             Cmd::Watch { id } => self.cmd_watch(client, id),
+            Cmd::OpenLink { path } => self.cmd_open_link(path),
             Cmd::Scroll { id, offset } => self.cmd_scroll(client, id, offset),
             Cmd::Wheel { id, n, row, col } => self.cmd_wheel(client, id, n, row, col),
             Cmd::Preview { id } => self.cmd_preview(id),

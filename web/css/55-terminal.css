@@ -25,4 +25,6 @@
 .g8{background:var(--c8)}.g9{background:var(--c9)}.g10{background:var(--c10)}.g11{background:var(--c11)}.g12{background:var(--c12)}.g13{background:var(--c13)}.g14{background:var(--c14)}.g15{background:var(--c15)}
 .xf{color:var(--tbg)}.xg{background:var(--tfg)}
 .B{font-weight:700}.D{opacity:.62}.I{font-style:italic}.U{text-decoration:underline}
+/* a link the terminal shows (96-terminal.js): it opens on a click */
+#term .tl{cursor:pointer;text-decoration:underline;text-underline-offset:2px}#term .tl:hover{color:var(--cy);text-decoration-thickness:2px}
 .pvin i,#term i{font-style:normal}.pvin i.I,#term i.I{font-style:italic}

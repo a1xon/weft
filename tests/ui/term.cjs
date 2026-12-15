@@ -123,6 +123,35 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   await p.keyboard.press('f'); await sleep(100);
   ok(await p.locator('#focus').isHidden() && !errs.length, 'and the keys are the canvas\'s again' + (errs.length ? ' (' + errs.join('; ') + ')' : ''));
 
+  // --- links: Codex shows a markdown link by its label alone (underlined); the address is in the session log its
+  // process keeps open. A card whose process holds such a log open: its labels and web addresses can be clicked
+  const logDir = W + '/codex-home/sessions/2026/12/15', log = logDir + '/rollout-2026-12-15T10-00-00-x.jsonl';
+  fs.mkdirSync(logDir, { recursive: true });
+  const said = t => JSON.stringify({ type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: t }] } });
+  fs.writeFileSync(log, [JSON.stringify({ type: 'session_meta', payload: { cwd: W + '/proj' } }),
+    JSON.stringify({ type: 'response_item', payload: { type: 'function_call_output', output: '[Tool link](nope.md)' } }),
+    said('**[Read me](README.md)** · [Gone file](gone/old.md:12)'), ''].join('\n'));
+  const show = 'printf "\\033[1;4mRead me\\033[0m \\302\\267 \\033[4mGone file\\033[0m \\302\\267 \\033[4mTool link\\033[0m \\302\\267 docs at https://example.org/a?b=1.\\n"';
+  await p.evaluate(([log, show]) => send('node_add', { node: { name: 'codexish', agent: 'sh', x: 900, y: 200, cmd: `bash -c 'exec 9<${log}; ${show}; exec sleep 600'` }, run: true }), [log, show]);
+  ok(await waitFor(async () => /Read me/.test(await p.evaluate(() => ((S.rt.get('n3') || {}).pv || []).join('\n'))), 20000), 'a card shows underlined labels (as Codex does)');
+  await p.evaluate(() => openFocus('n3'));
+  const href = sel => p.evaluate(sel => { const e = document.querySelector(sel); return e && e.dataset.href; }, sel);
+  ok(await waitFor(async () => (await href('#term .tl.U')) != null, 5000), 'its terminal makes a label a link');
+  ok(await href('#term i.U.tl') === W + '/proj/README.md', 'the label goes to the file it named, as a full path from the session\'s folder (' + await href('#term i.U.tl') + ')');
+  const labels = await p.evaluate(() => [...document.querySelectorAll('#term .tl')].map(e => [e.textContent, e.dataset.href]));
+  ok(labels.some(([t, h]) => t === 'Gone file' && h === W + '/proj/gone/old.md:12'), 'a link to a file that is not there keeps where it pointed (' + JSON.stringify(labels) + ')');
+  ok(!labels.some(([t]) => t === 'Tool link'), 'what a tool printed is no link of the agent\'s');
+  ok(labels.some(([t, h]) => t === 'https://example.org/a?b=1' && h === t), 'a web address in the text is a link, without the full stop after it');
+  await p.evaluate(() => { window.opened = []; window.open = (u) => { window.opened.push(u); return null; }; });
+  await p.locator('#term .tl', { hasText: 'https://example.org' }).click();
+  ok((await p.evaluate(() => window.opened)).join() === 'https://example.org/a?b=1', 'a click opens the web address in the browser');
+  await p.locator('#term .tl', { hasText: 'Gone file' }).click();
+  ok(await waitFor(async () => /not there/.test(await p.locator('.toast').allInnerTexts().then(a => a.join(' '))), 3000), 'a file that is not there says so instead of opening');
+  await forget();
+  ok(await p.evaluate(() => document.activeElement === termIn), 'the keyboard stays with the agent');
+  await p.evaluate(() => closeFocus());
+  ok(!errs.length, 'no page errors' + (errs.length ? ' (' + errs.join('; ') + ')' : ''));
+
   console.log(fails ? `${fails} FAILED` : 'TERM OK');
   await b.close();
   process.exit(fails ? 1 : 0);
