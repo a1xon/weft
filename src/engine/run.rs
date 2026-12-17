@@ -3,6 +3,18 @@
 use super::*;
 use crate::words::Verdict;
 
+/// Backoff multipliers on `recheck_s` for repeated `WAITING` checks: 5 min, 15 min, 30 min at the
+/// 300 s default (repeating at 30 min after that).
+const RECHECK_SCALE: [f64; 3] = [1.0, 3.0, 6.0];
+/// Maximum `WAITING` wake-ups before handing the card over to the person as an ISSUE (~2h50m at defaults).
+const MAX_RECHECKS: u32 = 6;
+
+/// How long a `WAITING` agent stays quiet before weft wakes it for check `checks`.
+fn recheck_delay(recheck_s: f64, checks: u32) -> Duration {
+    let scale = RECHECK_SCALE.get(checks as usize).copied().unwrap_or(RECHECK_SCALE[RECHECK_SCALE.len() - 1]);
+    secs(recheck_s.max(1.0) * scale)
+}
+
 impl Engine {
     /// Read a node's screen and decide what it means: still working, waiting for a person, quiet
     /// long enough to be finished, or ready for the next queued prompt.
@@ -43,9 +55,9 @@ impl Engine {
         let quiet = now.duration_since(rt.last_change);
         // An agent that was asked to `weft done` gets a grace period to do so
         // before plain silence is taken as "finished".
-        let fin_d = if rt.waiting.as_ref().is_some_and(|w| w.holding) {
+        let fin_d = if let Some(w) = rt.waiting.as_ref().filter(|w| w.holding) {
             // it said it waits for something: look again after a while, not after every pause
-            secs(self.cfg.recheck_s)
+            recheck_delay(self.cfg.recheck_s, w.checks)
         } else if rt.cur.as_ref().is_some_and(|c| c.expect_signal) {
             secs(quiet_s.max(self.cfg.signal_grace_s))
         } else {
@@ -155,7 +167,6 @@ const READ_SCROLLED: Duration = Duration::from_secs(20);
             return self.error_sleep(id, said);
         }
         let chrome = self.cfg.chrome.clone();
-        let max_checks = (self.cfg.background_s / self.cfg.recheck_s.max(1.0)).ceil().max(1.0) as u32;
         let act = {
             let Some(Rt { cur, parser, waiting, .. }) = self.rt.get_mut(id) else { return };
             match cur.as_mut() {
@@ -172,8 +183,8 @@ const READ_SCROLLED: Duration = Duration::from_secs(20);
                                 *waiting = Some(Waiting { what, checks: 0, holding: true });
                                 Act::Hold
                             }
-                            Some(w) if w.holding && w.checks < max_checks && writing => Act::Hold,
-                            Some(w) if w.holding && w.checks < max_checks => {
+                            Some(w) if w.holding && w.checks < MAX_RECHECKS && writing => Act::Hold,
+                            Some(w) if w.holding && w.checks < MAX_RECHECKS => {
                                 // the quiet it asked for is over: wake it
                                 w.checks += 1;
                                 w.holding = false;

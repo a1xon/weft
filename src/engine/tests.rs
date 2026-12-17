@@ -1922,24 +1922,40 @@ fn a_status_line_at_the_end_decides_how_a_chained_step_ends() {
 fn an_agent_that_says_it_is_waiting_is_held_and_woken_not_finished() {
     let mut e = engine();
     chained_agent(&mut e, "The build is running.\nSTATUS: WAITING for the build to finish");
-    let t0 = Instant::now();
-    e.eval("a", t0);
-    e.eval("a", t0 + Duration::from_secs(5));
+    let mut t = Instant::now();
+    e.eval("a", t);
+    t += Duration::from_secs(5);
+    e.eval("a", t);
     assert!(!e.rt["a"].finished, "waiting is not done");
     let w = e.rt["a"].waiting.as_ref().expect("weft noted what it waits for");
     assert_eq!((w.what.as_str(), w.checks, w.holding), ("for the build to finish", 0, true));
-    // a long quiet is expected now: no second look for a while
-    e.eval("a", t0 + Duration::from_secs(30));
-    assert_eq!(e.rt["a"].waiting.as_ref().unwrap().checks, 0);
-    // then it is woken (the text is typed into the session; here only the bookkeeping is visible)
-    e.eval("a", t0 + Duration::from_secs(70));
-    let w = e.rt["a"].waiting.as_ref().unwrap();
-    assert_eq!((w.checks, w.holding), (1, false));
+
+    // wakes after 5 min, then 15 min, then 30 min — not every minute
+    for (check, wait_s) in [(1, 300), (2, 900), (3, 1800)] {
+        if check > 1 {
+            says(&mut e, "Still building.\nSTATUS: WAITING for the build to finish");
+            t += Duration::from_secs(5);
+            e.eval("a", t);
+            t += Duration::from_secs(5);
+            e.eval("a", t);
+            assert!(e.rt["a"].waiting.as_ref().unwrap().holding);
+        }
+        e.eval("a", t + Duration::from_secs(60));
+        e.eval("a", t + Duration::from_secs(wait_s - 10));
+        assert_eq!(e.rt["a"].waiting.as_ref().unwrap().checks, check - 1, "not woken early before {wait_s}s");
+        t += Duration::from_secs(wait_s);
+        e.eval("a", t);
+        let w = e.rt["a"].waiting.as_ref().unwrap();
+        assert_eq!((w.checks, w.holding), (check, false));
+    }
     assert!(e.rt["a"].cur.as_ref().unwrap().extra.contains("You said you were waiting for: for the build to finish"));
+
     // it checked, the build is done: the step ends with the real result
     says(&mut e, "The build finished: 412 tests passed.\nSTATUS: DONE");
-    e.eval("a", t0 + Duration::from_secs(72));
-    e.eval("a", t0 + Duration::from_secs(80));
+    t += Duration::from_secs(2);
+    e.eval("a", t);
+    t += Duration::from_secs(8);
+    e.eval("a", t);
     assert!(e.rt["a"].finished && e.rt["a"].waiting.is_none());
     let out = e.rt["a"].output.clone().unwrap_or_default();
     assert!(out.contains("412 tests passed") && !out.contains("STATUS"), "{out:?}");
@@ -1949,23 +1965,27 @@ fn an_agent_that_says_it_is_waiting_is_held_and_woken_not_finished() {
 #[test]
 fn waiting_does_not_go_on_for_ever() {
     let mut e = engine();
-    e.cfg.background_s = 180.0;
-    e.cfg.recheck_s = 60.0;
     chained_agent(&mut e, "Queued the deploy.\nSTATUS: WAITING for the deploy");
     let mut t = Instant::now();
     e.eval("a", t);
-    for _ in 0..40 {
-        t += Duration::from_secs(70);
+    t += Duration::from_secs(5);
+    e.eval("a", t);
+    // 5m, 15m, then 30m checks until the cap raises an ISSUE
+    for wait_s in [305, 905, 1805, 1805, 1805, 1805, 1805] {
+        t += Duration::from_secs(wait_s);
         e.eval("a", t);
-        // each time it is woken it says the same thing and goes quiet again
         if e.rt["a"].issue.is_some() {
             break;
         }
+        assert_eq!(e.rt["a"].waiting.as_ref().map(|w| w.holding), Some(false), "woken after {wait_s}s");
         says(&mut e, "Still deploying.\nSTATUS: WAITING for the deploy");
         t += Duration::from_secs(5);
         e.eval("a", t);
+        t += Duration::from_secs(5);
+        e.eval("a", t);
+        assert_eq!(e.rt["a"].waiting.as_ref().map(|w| w.holding), Some(true));
     }
-    assert!(e.rt["a"].issue.as_deref().unwrap_or("").starts_with("still waiting for for the deploy"), "{:?}", e.rt["a"].issue);
+    assert_eq!(e.rt["a"].issue.as_deref(), Some("still waiting for for the deploy after 6 checks"));
     assert!(!e.rt["a"].finished);
 }
 

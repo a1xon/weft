@@ -866,7 +866,7 @@ STATUS: FAILED <why>                 cannot be done
 | `DONE` | its message (without the line) is the result and goes on |
 | `FAILED` | the step fails with the reason: the "only if it fails" links fire |
 | `ISSUE` | the card says *asks you* and the question unfolds under it with an answer box; a chain waits; your answer (there, in the bar or in its terminal) continues the same run |
-| `WAITING` | the card says what it waits for; after `recheck_s` (60 s) weft types a short *check on it now* into the session, repeatedly, until it is DONE, or an ISSUE after `background_s` |
+| `WAITING` | the card says what it waits for; weft wakes it with a short *check on it now* after `recheck_s` (5 min), then 15 min, then 30 min from then on, until it is DONE, or an ISSUE after six checks |
 | nothing | a step of a chain is asked once for the line; if that does not help, silence is the end, so a flow never hangs. A lone card (nothing waits for its answer) is simply done, with no extra turn |
 
 The message is read from the screen. Claude Code keeps its own history on the alternate screen and

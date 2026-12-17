@@ -607,7 +607,8 @@ pub struct Config {
     /// that asks a question needs the person instead of looking done. (The name is from when only
     /// chains had it.)
     pub chain_status: bool,
-    /// How long an agent that said it is waiting may be silent before weft wakes it to check (seconds).
+    /// How long an agent that said it is waiting may be silent before weft wakes it to check (seconds):
+    /// first `recheck_s` (5 min), then 3x (15 min), then 6x (30 min) for each further check.
     pub recheck_s: f64,
     /// A finished card that is part of no flow goes to the archive after this long (seconds of work on
     /// the canvas: the clock stops while nobody is at it; 0 = never).
@@ -648,7 +649,7 @@ impl Default for Config {
             yolo: true,
             background_s: 600.0,
             chain_status: true,
-            recheck_s: 60.0,
+            recheck_s: 300.0,
             archive_s: 600.0,
             archive_flow_s: 900.0,
             rest_s: 1800.0,
