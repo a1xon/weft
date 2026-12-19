@@ -1306,8 +1306,12 @@ fn savant_keeps_the_harness_but_only_its_own_three_reasoning_levels() {
     assert_eq!(tuning_args(s, "subq-savant-latest", "high"), " --model subq-savant-latest --effort high");
     // no usage meter: the harness would report the Claude plan's limits, not Savant's
     assert_eq!(s.usage_cmd, "");
+    // the `claude-savant` wrapper, which points the harness at the local proxy and starts it after
+    // a reboot; bare `claude` would fall back to the Claude login, where the model does not exist
+    assert_eq!(s.cmd, "claude-savant");
+    assert!(s.title_cmd.starts_with("claude-savant -p "), "{}", s.title_cmd);
+    assert!(s.asks_cmd.starts_with("claude-savant -p "), "{}", s.asks_cmd);
     // everything else is the Claude Code harness it runs in
-    assert_eq!(s.cmd, "claude");
     assert_eq!(s.session_arg, "--session-id {}");
     assert_eq!(s.yolo_arg, "--dangerously-skip-permissions");
 }

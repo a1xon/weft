@@ -777,17 +777,23 @@ fn default_agents() -> BTreeMap<String, AgentCfg> {
     // always reasons before it answers, high by default, and takes only low, high or max ("none"
     // is refused with a 400). Its model id is subq-savant-latest: there is no "savant" alias in
     // the CLI (its aliases are fable, opus, sonnet, haiku).
+    //
+    // Its command is the `claude-savant` wrapper, not bare `claude`: the wrapper points the
+    // harness at the local proxy (its address, auth token and model) and starts the proxy when it
+    // is down, which it is after a reboot. Bare `claude` falls back to the Claude login, where
+    // subq-savant-latest does not exist ("There's an issue with the selected model").
     m.insert(
         "claude-savant".into(),
         AgentCfg {
+            cmd: "claude-savant".into(),
             label: "SubQ Savant".into(),
             models: strings(&["subq-savant-latest"]),
             efforts: strings(&["low", "high", "max"]),
             // no meter: the harness's /usage answers with the Claude plan's limits, which are not
             // this agent's (SubQ has no such command)
             usage_cmd: String::new(),
-            title_cmd: r#"claude -p "$WEFT_TITLE_REQ" --model subq-savant-latest --effort low --no-session-persistence --tools "" --strict-mcp-config --system-prompt "Do what the request asks, nothing more.""#.into(),
-            asks_cmd: r#"claude -p "$WEFT_ASKS_REQ" --model subq-savant-latest --effort high --no-session-persistence --tools "" --strict-mcp-config --system-prompt "Do what the request asks, nothing more.""#.into(),
+            title_cmd: r#"claude-savant -p "$WEFT_TITLE_REQ" --model subq-savant-latest --effort low --no-session-persistence --tools "" --strict-mcp-config --system-prompt "Do what the request asks, nothing more.""#.into(),
+            asks_cmd: r#"claude-savant -p "$WEFT_ASKS_REQ" --model subq-savant-latest --effort high --no-session-persistence --tools "" --strict-mcp-config --system-prompt "Do what the request asks, nothing more.""#.into(),
             ..claude
         },
     );
