@@ -21,6 +21,10 @@ pub(super) struct Limit {
     /// no limit: its turn broke off on an API error
     #[serde(default)]
     pub(super) error: bool,
+    /// its window was started again for this wake (after a reboot): the carry-on waits until the
+    /// CLI takes input
+    #[serde(default)]
+    pub(super) started: bool,
 }
 
 /// How often one step sleeps off a limit before the person is asked.
@@ -79,7 +83,7 @@ impl Engine {
         }
         let now = now_ms();
         let until = now + (ERROR_WAIT_MS << (tries - 1).min(8)).min(ERROR_WAIT_MAX_MS);
-        rt.limit = Some(Limit { until, said, known: false, error: true });
+        rt.limit = Some(Limit { until, said, known: false, error: true, started: false });
         rt.ui = true;
         self.state_dirty = true;
         // (the card counts down every try: the first one is worth a word)
@@ -102,7 +106,7 @@ impl Engine {
             self.raise_issue(id, format!("It is still at its usage limit after {MAX_SLEEPS} tries. The CLI says: {said}"));
             return;
         }
-        rt.limit = Some(Limit { until, said, known: at.is_some(), error: false });
+        rt.limit = Some(Limit { until, said, known: at.is_some(), error: false, started: false });
         rt.ui = true;
         self.state_dirty = true;
         let when = if at.is_some() { "resumes" } else { "tries again" };
@@ -119,23 +123,48 @@ impl Engine {
         }
     }
 
-    /// The limit reset (or the person says try now): the agent carries on with its step.
+    /// The limit reset (or the person says try now): the agent carries on with its step. A card
+    /// whose window is gone (the machine or the tmux server restarted while it slept) is started
+    /// again first, on its conversation (`--resume`); the limit stays due and the carry-on is typed
+    /// once that CLI takes input.
     pub(super) fn limit_wake(&mut self, id: &str) {
         let exe = self.boot.exe.clone();
+        let now = Instant::now();
+        let finish = self.node(id).map(|n| n.finish).unwrap_or_default();
+        let ready = secs(self.cfg.ready_s);
         let Some(rt) = self.rt.get_mut(id) else { return };
-        if rt.alive && rt.writing(Instant::now()) {
+        if rt.alive && rt.writing(now) {
             // the person is writing into it: it is told to carry on once they have sent that (or taken it out)
             if let Some(l) = rt.limit.as_mut() {
                 l.until = l.until.min(now_ms());
             }
             return;
         }
+        if rt.limit.is_none() {
+            return;
+        }
+        if !rt.alive {
+            // nothing to type into: its window did not come back (a reboot). A finished card has
+            // nothing to carry on with; another is started again (a resumed session, or a new one
+            // that is told what the card did, resume.rs)
+            let restart = !rt.finished && !rt.spawning;
+            if rt.finished {
+                rt.limit = None;
+                rt.ui = true;
+                return;
+            }
+            if restart && self.tmux.is_some() {
+                self.start(id);
+            }
+            return;
+        }
+        // a CLI that was just started is still drawing its screen: it is typed into once it takes input
+        if !rt.can_take_input(finish, now.saturating_duration_since(rt.last_change), ready) {
+            return;
+        }
         let Some(was) = rt.limit.take() else { return };
         rt.ui = true;
         self.state_dirty = true;
-        if !rt.alive {
-            return;
-        }
         let (signal, rule) = rt.cur.as_ref().map_or((false, false), |c| (c.expect_signal, c.rule));
         self.raw_type(id, &words::limit_resume(&exe, signal, rule, was.error), true);
     }
@@ -490,10 +519,12 @@ mod tests {
         assert!(!e.rt["a"].finished);
         // the reset time is due: it is woken (no tmux here, so only the state shows it) and judged again
         e.rt.get_mut("a").unwrap().limit.as_mut().unwrap().until = 1;
+        // it sat at its prompt long enough to take input (a CLI still drawing its screen is not typed into)
+        e.rt.get_mut("a").unwrap().last_change = Instant::now() - Duration::from_secs(10);
         e.tick_limits();
         assert!(e.rt["a"].limit.is_none());
         // a restart keeps the sleep
-        e.rt.get_mut("a").unwrap().limit = Some(Limit { until: u64::MAX, said: "x".into(), known: false, error: true });
+        e.rt.get_mut("a").unwrap().limit = Some(Limit { until: u64::MAX, said: "x".into(), known: false, error: true, started: false });
         let mut back = Rt::new(80, 24);
         back.restore(e.rt["a"].to_saved());
         assert_eq!(back.limit.map(|l| (l.until, l.error)), Some((u64::MAX, true)));
@@ -556,6 +587,7 @@ mod tests {
         assert!(e.rt["b"].inputs.is_empty() && e.rt["b"].queue.is_empty(), "nothing went down the link");
         // it broke off again after weft woke it: a longer wait
         e.rt.get_mut("a").unwrap().limit.as_mut().unwrap().until = 1;
+        e.rt.get_mut("a").unwrap().last_change = Instant::now() - Duration::from_secs(10);
         e.tick_limits();
         assert!(e.rt["a"].limit.is_none(), "woken");
         e.eval("a", t0 + Duration::from_secs(60));
@@ -564,6 +596,7 @@ mod tests {
         assert!((110_000..=121_000).contains(&wait), "two minutes the second time ({wait} ms)");
         // the third time it carries on and answers: that answer is the result
         e.rt.get_mut("a").unwrap().limit.as_mut().unwrap().until = 1;
+        e.rt.get_mut("a").unwrap().last_change = Instant::now() - Duration::from_secs(10);
         e.tick_limits();
         let r = e.rt.get_mut("a").unwrap();
         r.parser.process("\x1b[2J\x1b[H\u{276f} [weft] Your last turn broke off on an API error.\r\n\r\n\u{25cf} Fixed the bug in src/app.rs.\r\n".as_bytes());
