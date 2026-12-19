@@ -719,60 +719,73 @@ fn claude_background() -> Vec<String> {
 fn default_agents() -> BTreeMap<String, AgentCfg> {
     let levels = ["low", "medium", "high", "xhigh", "max"];
     let mut m = BTreeMap::new();
+    let claude = AgentCfg {
+        cmd: "claude".into(),
+        label: "Claude Code".into(),
+        // the second is the one-time "bypass permissions" acceptance; then its own question tool
+        // (AskUserQuestion: "Enter to select · ↑/↓ to navigate · Esc to cancel", then a review
+        // page): typing into it would pick an answer for the person; the last is the footer of the
+        // trust dialog, which since 2.1.302 numbers nothing and highlights "No, exit"
+        attention: strings(&[
+            "Yes, I trust this folder",
+            "Do you want to proceed?",
+            "Yes, I accept",
+            "Enter to select ·",
+            "Ready to submit your answers?",
+            "Enter to confirm · Esc to cancel",
+        ]),
+        model_arg: "--model {}".into(),
+        // Claude Code's aliases for the newest of each kind ("fable" is Fable 5.2 since 2.1.322),
+        // the most capable first
+        models: strings(&["fable", "opus", "sonnet", "haiku"]),
+        effort_arg: "--effort {}".into(),
+        efforts: strings(&levels),
+        yolo_arg: "--dangerously-skip-permissions".into(),
+        // "✻ Brewed for 3s · done 7:07 · 1 shell still running": it will wake up when it ends
+        working: claude_background(),
+        busy: strings(&["esc to interrupt"]),
+        queued: strings(&["Press up to edit queued messages"]),
+        // for some seconds after a paste the footer reads only this, "esc to interrupt" is gone
+        hints: strings(&["paste again to expand"]),
+        // a person scrolled its view up (the wheel on a card's terminal): the view stays there,
+        // the turn's last lines with it out of sight. Ctrl+End brings it down (2.1.332)
+        scrolled: strings(&["(ctrl+End) \u{2193}", "(ctrl+End)"]),
+        bottom_key: "C-End".into(),
+        // "You've hit your session limit · resets 3pm (Europe/Berlin)" (not the fast-mode one:
+        // that only slows it down)
+        limits: strings(&["you've hit your", "usage limit reached", "reached your weekly usage limit"]),
+        // after its own retries: "API Error: Can't reach the API server — check your internet or
+        // DNS (EAI_AGAIN)", "API Error: Repeated 529 Overloaded errors…", "Request timed out",
+        // "Please run /login · API Error: 401…" (a login in another session lets the retry through)
+        errors: strings(&["api error", "request timed out", "please run /login"]),
+        // no tools: the request must not turn into work. No MCP servers and a system prompt of
+        // its own: Claude Code's own and the person's MCP tools were 52k tokens of context to
+        // read one request, without them it is 0.6k
+        title_cmd: r#"claude -p "$WEFT_TITLE_REQ" --model haiku --effort low --no-session-persistence --tools "" --strict-mcp-config --system-prompt "Do what the request asks, nothing more.""#.into(),
+        // (haiku took recaps and notes for questions and missed real ones: sonnet tells them apart)
+        asks_cmd: r#"claude -p "$WEFT_ASKS_REQ" --model sonnet --effort medium --no-session-persistence --tools "" --strict-mcp-config --system-prompt "Do what the request asks, nothing more.""#.into(),
+        // a command of its own: answered without the model, no tokens
+        usage_cmd: "claude -p /usage --no-session-persistence --strict-mcp-config".into(),
+        // weft picks the id, so it never has to be found (a fork gets one of its own as well)
+        session_arg: "--session-id {}".into(),
+        resume_arg: "--resume {}".into(),
+        fork_arg: "--resume {} --fork-session".into(),
+        ..AgentCfg::default()
+    };
+    m.insert("claude".into(), claude.clone());
+    // SubQ Savant, reached through the same harness and the local proxy (ANTHROPIC_BASE_URL): it
+    // always reasons before it answers, high by default, and takes only low, high or max ("none"
+    // is refused with a 400). Its model id is subq-savant-latest: there is no "savant" alias in
+    // the CLI (its aliases are fable, opus, sonnet, haiku).
     m.insert(
-        "claude".into(),
+        "claude-savant".into(),
         AgentCfg {
-            cmd: "claude".into(),
-            label: "Claude Code".into(),
-            // the second is the one-time "bypass permissions" acceptance; then its own question tool
-            // (AskUserQuestion: "Enter to select · ↑/↓ to navigate · Esc to cancel", then a review
-            // page): typing into it would pick an answer for the person; the last is the footer of the
-            // trust dialog, which since 2.1.302 numbers nothing and highlights "No, exit"
-            attention: strings(&[
-                "Yes, I trust this folder",
-                "Do you want to proceed?",
-                "Yes, I accept",
-                "Enter to select ·",
-                "Ready to submit your answers?",
-                "Enter to confirm · Esc to cancel",
-            ]),
-            model_arg: "--model {}".into(),
-            // Claude Code's aliases for the newest of each kind ("fable" is Fable 5.2 since 2.1.322),
-            // the most capable first
-            models: strings(&["fable", "opus", "sonnet", "haiku"]),
-            effort_arg: "--effort {}".into(),
-            efforts: strings(&levels),
-            yolo_arg: "--dangerously-skip-permissions".into(),
-            // "✻ Brewed for 3s · done 7:07 · 1 shell still running": it will wake up when it ends
-            working: claude_background(),
-            busy: strings(&["esc to interrupt"]),
-            queued: strings(&["Press up to edit queued messages"]),
-            // for some seconds after a paste the footer reads only this, "esc to interrupt" is gone
-            hints: strings(&["paste again to expand"]),
-            // a person scrolled its view up (the wheel on a card's terminal): the view stays there,
-            // the turn's last lines with it out of sight. Ctrl+End brings it down (2.1.332)
-            scrolled: strings(&["(ctrl+End) \u{2193}", "(ctrl+End)"]),
-            bottom_key: "C-End".into(),
-            // "You've hit your session limit · resets 3pm (Europe/Berlin)" (not the fast-mode one:
-            // that only slows it down)
-            limits: strings(&["you've hit your", "usage limit reached", "reached your weekly usage limit"]),
-            // after its own retries: "API Error: Can't reach the API server — check your internet or
-            // DNS (EAI_AGAIN)", "API Error: Repeated 529 Overloaded errors…", "Request timed out",
-            // "Please run /login · API Error: 401…" (a login in another session lets the retry through)
-            errors: strings(&["api error", "request timed out", "please run /login"]),
-            // no tools: the request must not turn into work. No MCP servers and a system prompt of
-            // its own: Claude Code's own and the person's MCP tools were 52k tokens of context to
-            // read one request, without them it is 0.6k
-            title_cmd: r#"claude -p "$WEFT_TITLE_REQ" --model haiku --effort low --no-session-persistence --tools "" --strict-mcp-config --system-prompt "Do what the request asks, nothing more.""#.into(),
-            // (haiku took recaps and notes for questions and missed real ones: sonnet tells them apart)
-            asks_cmd: r#"claude -p "$WEFT_ASKS_REQ" --model sonnet --effort medium --no-session-persistence --tools "" --strict-mcp-config --system-prompt "Do what the request asks, nothing more.""#.into(),
-            // a command of its own: answered without the model, no tokens
-            usage_cmd: "claude -p /usage --no-session-persistence --strict-mcp-config".into(),
-            // weft picks the id, so it never has to be found (a fork gets one of its own as well)
-            session_arg: "--session-id {}".into(),
-            resume_arg: "--resume {}".into(),
-            fork_arg: "--resume {} --fork-session".into(),
-            ..AgentCfg::default()
+            label: "SubQ Savant".into(),
+            models: strings(&["subq-savant-latest"]),
+            efforts: strings(&["low", "high", "max"]),
+            title_cmd: r#"claude -p "$WEFT_TITLE_REQ" --model subq-savant-latest --effort low --no-session-persistence --tools "" --strict-mcp-config --system-prompt "Do what the request asks, nothing more.""#.into(),
+            asks_cmd: r#"claude -p "$WEFT_ASKS_REQ" --model subq-savant-latest --effort high --no-session-persistence --tools "" --strict-mcp-config --system-prompt "Do what the request asks, nothing more.""#.into(),
+            ..claude
         },
     );
     m.insert(

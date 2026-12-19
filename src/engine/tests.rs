@@ -1297,6 +1297,20 @@ fn agy_takes_a_reasoning_level_only_with_its_default_model() {
 }
 
 #[test]
+fn savant_keeps_the_harness_but_only_its_own_three_reasoning_levels() {
+    let e = engine();
+    let s = &e.cfg.agents["claude-savant"];
+    // it always reasons: low, high (its default) or max; "none" is refused by the API
+    assert_eq!(s.efforts, vec!["low", "high", "max"]);
+    assert_eq!(s.models, vec!["subq-savant-latest"]);
+    assert_eq!(tuning_args(s, "subq-savant-latest", "high"), " --model subq-savant-latest --effort high");
+    // everything else is the Claude Code harness it runs in
+    assert_eq!(s.cmd, "claude");
+    assert_eq!(s.session_arg, "--session-id {}");
+    assert_eq!(s.yolo_arg, "--dangerously-skip-permissions");
+}
+
+#[test]
 fn an_eta_is_asked_for_once_counted_down_and_cleared_when_the_agent_finishes() {
     let mut e = engine();
     alive_agent(&mut e, "a", "build ui");
