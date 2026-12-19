@@ -1304,6 +1304,8 @@ fn savant_keeps_the_harness_but_only_its_own_three_reasoning_levels() {
     assert_eq!(s.efforts, vec!["low", "high", "max"]);
     assert_eq!(s.models, vec!["subq-savant-latest"]);
     assert_eq!(tuning_args(s, "subq-savant-latest", "high"), " --model subq-savant-latest --effort high");
+    // no usage meter: the harness would report the Claude plan's limits, not Savant's
+    assert_eq!(s.usage_cmd, "");
     // everything else is the Claude Code harness it runs in
     assert_eq!(s.cmd, "claude");
     assert_eq!(s.session_arg, "--session-id {}");

@@ -783,6 +783,9 @@ fn default_agents() -> BTreeMap<String, AgentCfg> {
             label: "SubQ Savant".into(),
             models: strings(&["subq-savant-latest"]),
             efforts: strings(&["low", "high", "max"]),
+            // no meter: the harness's /usage answers with the Claude plan's limits, which are not
+            // this agent's (SubQ has no such command)
+            usage_cmd: String::new(),
             title_cmd: r#"claude -p "$WEFT_TITLE_REQ" --model subq-savant-latest --effort low --no-session-persistence --tools "" --strict-mcp-config --system-prompt "Do what the request asks, nothing more.""#.into(),
             asks_cmd: r#"claude -p "$WEFT_ASKS_REQ" --model subq-savant-latest --effort high --no-session-persistence --tools "" --strict-mcp-config --system-prompt "Do what the request asks, nothing more.""#.into(),
             ..claude
