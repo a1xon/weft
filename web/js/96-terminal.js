@@ -59,9 +59,11 @@ function openFocus(id) {
   } }, 'jump to latest');
   const win = h('div', { class: 'win chamf' },
     h('div', { class: 'fh2' }, st, h('span', { class: 'nm' }, n.name), stx,
+      h('button', { class: 'btn sm dim edbtn', 'aria-pressed': String(edOpen()), title: 'the scratchpad beside the terminal: what you select lands in it, and a ring on any part of it says what can be done with that part',
+        onclick: () => edToggle(!(ED.el && !ED.el.hidden)) }, 'scratchpad'),
       h('button', { class: 'btn sm', title: 'Esc goes to the agent while this is open. Click outside or use this button to leave.', onclick: closeFocus }, 'back to canvas')),
     termEl, termIn, badge);
-  focusEl.replaceChildren(win);
+  focusEl.replaceChildren(win, edMount(id));
   focusEl.hidden = false; rowEls = []; termCols = 0;
   focusEl.classList.toggle('away', !document.hasFocus());
   focusEl._refs = { st, stx, badge };
@@ -69,7 +71,10 @@ function openFocus(id) {
   /* the keyboard stays with the agent: a press on the header or a button does not take it, and a click
      on the text (not a drag that selects some of it) gives it back */
   win.addEventListener('mousedown', e => { if (!termEl.contains(e.target)) e.preventDefault(); });
-  termEl.addEventListener('mouseup', () => { if (getSelection().isCollapsed) termFocus(); });
+  // (pressed on what is still selected, the browser would take it for dragging that text away, and select nothing)
+  termEl.addEventListener('mousedown', e => { if (e.button === 0 && e.detail === 1 && !e.shiftKey) getSelection().removeAllRanges(); });
+  // (a selection lands in the scratchpad beside it, with a ring at the pointer: 96-editor.js)
+  termEl.addEventListener('mouseup', e => { if (getSelection().isCollapsed) termFocus(); else if (e.button === 0) setTimeout(edTake, 0, e.clientX, e.clientY); });
   termIn.addEventListener('keydown', onTermKey);
   termIn.addEventListener('input', termTyped);
   termIn.addEventListener('compositionstart', () => termIn.classList.add('ime'));
@@ -166,6 +171,7 @@ async function openTermLink(href) {
 }
 function closeFocus() {
   if (S.focus) send('watch', { id: null });
+  edUnmount();
   S.focus = null; focusEl.hidden = true; focusEl.replaceChildren(); termEl = termIn = null; tlinks = null;
 }
 function termFocus() { if (termIn && document.activeElement !== termIn) termIn.focus({ preventScroll: true }); }
@@ -179,10 +185,18 @@ function updateFocusHead() {
 /* the terminal is as large as the window allows: by its width, by its height, up to 24px */
 function fitTerm() {
   if (!termEl || !rowEls.length) return;
-  const byW = (innerWidth - 80) / (termCols * 0.605), byH = (innerHeight - 140) / (rowEls.length * 1.3);
+  const byW = (innerWidth - 80 - edRoom()) / (termCols * 0.605), byH = (innerHeight - 140) / (rowEls.length * 1.3);
   termEl.style.fontSize = termIn.style.fontSize = Math.max(10, Math.min(24, byW, byH)) + 'px';
   termEl.style.width = `calc(${termCols}ch + 22px)`;
   termEl.style.maxHeight = (innerHeight - 130) + 'px';
+  // (the width above is reckoned from the font's letters: with the scratchpad beside it there is no room
+  // to spare, so the window as drawn is measured, and made smaller if it does not fit)
+  const win = termEl.closest('.win'), room = innerWidth - 44 - edRoom();
+  if (win && win.offsetWidth > room) {
+    const f = Math.max(10, parseFloat(termEl.style.fontSize) * (room - 24) / (win.offsetWidth - 24));
+    termEl.style.fontSize = termIn.style.fontSize = f + 'px';
+  }
+  edSize();
 }
 addEventListener('resize', fitTerm);
 function onScreen(m) {
@@ -221,7 +235,7 @@ function termTyped(e) {
 addEventListener('keydown', e => {
   if (!termIn || focusEl.hidden || e.target === termIn) return;
   const tag = (e.target.tagName || '').toLowerCase();
-  if (tag === 'input' || tag === 'textarea' || tag === 'select' || !modal.hidden || menuEl || SB.id) return;   // (a field, or something over the terminal)
+  if (tag === 'input' || tag === 'textarea' || tag === 'select' || e.target.isContentEditable || !modal.hidden || menuEl || SB.id) return;   // (a field, or something over the terminal)
   if (termCopy(e) || ['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'AltGraph'].includes(e.key)) { e.stopPropagation(); return; }
   termFocus();
   onTermKey(e);

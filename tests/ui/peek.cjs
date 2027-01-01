@@ -28,7 +28,11 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   ok(await waitFor(async () => await p.locator('#focus').isVisible(), 5000), 'a click on it opens the terminal');
   await waitFor(async () => (await p.locator('#term .r').count()) > 5, 5000);
   const big = await p.locator('#term').evaluate(e => parseFloat(getComputedStyle(e).fontSize));
-  ok(big >= 16, 'at a size that is made to be read (' + big.toFixed(1) + 'px)');
+  ok(big >= 14, 'at a size that is made to be read, the editor beside it (' + big.toFixed(1) + 'px)');
+  // the editor (tests/ui/editor.cjs) hidden, the terminal has the window to itself
+  await p.locator('#focus .edbtn').click(); await sleep(300);
+  const alone = await p.locator('#term').evaluate(e => parseFloat(getComputedStyle(e).fontSize));
+  ok(alone >= 16 && alone > big, 'larger without the editor beside it (' + alone.toFixed(1) + 'px)');
   const box = await p.locator('#term').boundingBox();
   ok(box.width > 900 && box.y + box.height <= 900, 'filling the window without leaving it (' + Math.round(box.width) + 'x' + Math.round(box.height) + ')');
   await p.screenshot({ path: W + '/peek-large.png' });

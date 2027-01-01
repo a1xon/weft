@@ -1,0 +1,43 @@
+/* ------------------------------------------------------------------ the scratchpad beside a terminal (96-editor.js) */
+#focus{gap:14px}
+#ed{--bd:var(--l2);--fill:var(--s1);--c:14px;flex:none;width:clamp(340px,32vw,640px);max-height:100%;display:flex;flex-direction:column;gap:8px;
+  padding:10px 12px 10px;animation:rise .14s ease-out}
+#ed>*{position:relative;z-index:1}
+/* (a selection that landed: the frame lights up for a moment, no endless animation) */
+#ed.got{--bd:var(--cy2)}
+.edh,.edf,.edch,.edcf{display:flex;align-items:center;gap:8px;min-width:0}
+.edh .sp,.edch .sp{flex:1}
+.edt{font:600 calc(12px*var(--fs)) var(--display);letter-spacing:.06em;color:var(--i2);text-transform:uppercase}
+#focus .edbtn[aria-pressed="true"]{color:var(--cy);border-color:var(--cy2)}
+.edpad{flex:1 1 auto;min-height:120px;overflow:auto;background:var(--tbg);border:1px solid var(--l1);cursor:text}
+.edpad:focus-within{border-color:rgba(92,200,255,.55)}
+#edta{min-height:100%;outline:none;padding:12px 14px 14px;color:var(--i0);white-space:pre-wrap;overflow-wrap:anywhere;
+  font:400 calc(13px*var(--fs))/1.55 var(--mono);font-variant-ligatures:none;tab-size:2;caret-color:var(--cy)}
+#edta.empty::before{content:attr(data-ph);position:absolute;left:14px;right:14px;color:var(--i3);pointer-events:none}
+/* the parts: what the ring is about, what a model works on, what has its answer, what was just put in */
+::highlight(ed-part){background-color:rgba(92,200,255,.30)}
+::highlight(ed-work){background-color:rgba(92,200,255,.11)}
+::highlight(ed-ready){background-color:rgba(61,220,151,.13)}
+::highlight(ed-new){background-color:rgba(61,220,151,.30)}
+/* a box under its part, in the gap the line makes for it */
+.edc{position:absolute;left:14px;right:14px;display:flex;flex-direction:column;gap:6px;padding:5px 6px 7px 11px;cursor:default;
+  background:var(--s2);border:1px solid var(--l2);border-left:2px solid var(--cy2)}
+.edc.edready{border-left-color:var(--gr)}
+.edc.edbad{border-left-color:var(--rd)}
+.edc.edwork{padding-bottom:5px}
+.edc.edsay{padding:7px;gap:5px}
+.edl{flex:0 1 auto;min-width:0;max-width:60%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--i1);font:600 calc(12px*var(--fs)) var(--display);letter-spacing:.03em}
+.edst{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--i3);font-size:calc(11px*var(--fs))}
+.edc.edbad .edst{color:var(--rd);white-space:normal}
+.edc.edbad .edch{align-items:flex-start}
+.edc.edbad .edl{flex:none;max-width:40%}
+.edc .ib{flex:none}
+.edout{white-space:pre-wrap;overflow-wrap:anywhere;overflow:auto;max-height:min(300px,38vh);padding-right:6px;cursor:text;color:var(--i0);font:400 calc(12.5px*var(--fs))/1.55 var(--mono)}
+.edcf{flex-wrap:wrap;gap:4px}
+.edcf .btn.dim:hover:not(:disabled){border-color:var(--l3)}
+.edhow{width:100%;background:var(--tbg);border:1px solid var(--l1);color:var(--i0);font:inherit;font-size:calc(12px*var(--fs));padding:5px 9px;outline:none}
+.edhow:focus{border-color:rgba(92,200,255,.55)}
+.edhow::placeholder{color:var(--i3)}
+.ednote{color:var(--i3);font-size:calc(11px*var(--fs));min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ednote.err{color:var(--rd)}
+.ednote.warn{color:var(--am)}

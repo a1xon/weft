@@ -29,89 +29,126 @@ const dial = h('div', { id: 'dial', hidden: true });
 document.body.append(dial);
 // the ring: a small hole (letting go there drops the link), a wide body that fades out; past its
 // edge a slice still goes on in its direction
-const DIAL_IN = 26, DIAL_OUT = 170, DIAL_LBL = 110, DIAL_GAP = 3;
+const DIAL_G = { in: 26, out: 170, lbl: 110 }, DIAL_GAP = 3;
+// the ring on a part of a text (96-editor.js): its edge is drawn, and a press beyond it is a press elsewhere
+const DIAL_NEAR = { in: 24, out: 156, lbl: 104 };
 const DIAL_KEY = { ArrowRight: 0, ArrowDown: 90, ArrowLeft: 180, ArrowUp: 270 };
-let dialOff = null;
+let dialOff = null, dialKeys = null;
 const dialSize = n => 360 / n;
 /* which slice a direction (degrees, 0 = right, clockwise) falls in */
 function dialSlice(n, deg) { const s = dialSize(n); return Math.floor((((deg % 360) + 360 + s / 2) % 360) / s) % n; }
+/* an arrow key on a ring with more slices than arrows: the first one marks the slice it points at, the
+   next ones turn towards theirs a slice at a time (right, then down: the slice between the two) */
+function dialTurn(n, i, deg) {
+  if (i < 0) return dialSlice(n, deg);
+  const d = ((deg - i * dialSize(n)) % 360 + 540) % 360 - 180;
+  return Math.abs(d) < 1 ? i : (i + (d > 0 ? 1 : n - 1)) % n;
+}
 /* one slice of the ring, a constant gap to its neighbours */
-function dialPath(i, n) {
+function dialPath(i, n, g = DIAL_G) {
   const s = dialSize(n) * Math.PI / 180, c = i * s, pt = (r, a) => `${(r * Math.cos(a)).toFixed(1)} ${(r * Math.sin(a)).toFixed(1)}`;
-  const po = DIAL_GAP / DIAL_OUT, pi = DIAL_GAP / DIAL_IN, big = s - 2 * po > Math.PI ? 1 : 0;
-  return `M${pt(DIAL_OUT, c - s / 2 + po)}A${DIAL_OUT} ${DIAL_OUT} 0 ${big} 1 ${pt(DIAL_OUT, c + s / 2 - po)}` +
-    `L${pt(DIAL_IN, c + s / 2 - pi)}A${DIAL_IN} ${DIAL_IN} 0 0 0 ${pt(DIAL_IN, c - s / 2 + pi)}Z`;
+  const po = DIAL_GAP / g.out, pi = DIAL_GAP / g.in, big = s - 2 * po > Math.PI ? 1 : 0;
+  return `M${pt(g.out, c - s / 2 + po)}A${g.out} ${g.out} 0 ${big} 1 ${pt(g.out, c + s / 2 - po)}` +
+    `L${pt(g.in, c + s / 2 - pi)}A${g.in} ${g.in} 0 0 0 ${pt(g.in, c - s / 2 + pi)}Z`;
 }
 function dialArc(i, n, r) {
   const s = dialSize(n) * Math.PI / 180, c = i * s, p = DIAL_GAP / r, pt = a => `${(r * Math.cos(a)).toFixed(1)} ${(r * Math.sin(a)).toFixed(1)}`;
   return `M${pt(c - s / 2 + p)}A${r} ${r} 0 ${s - 2 * p > Math.PI ? 1 : 0} 1 ${pt(c + s / 2 - p)}`;
 }
-function dialFade(id, color, stops) {
-  const g = sv('radialGradient', { id, cx: 0, cy: 0, r: DIAL_OUT, gradientUnits: 'userSpaceOnUse' });
+function dialFade(id, color, stops, r) {
+  const g = sv('radialGradient', { id, cx: 0, cy: 0, r, gradientUnits: 'userSpaceOnUse' });
   for (const [off, a] of stops) g.append(sv('stop', { offset: off, 'stop-color': color, 'stop-opacity': a }));
   return g;
 }
 /* open the dial at (cx, cy) once the link is let go. The slice under the pointer is marked (and
    handed to `onMark`); a click anywhere outside the hole, or an arrow key and Enter, picks it; Esc,
-   a click in the hole or a turn of the wheel drops the link. */
-function openDial(cx, cy, opts, pick, onMark) {
+   a click in the hole or a turn of the wheel drops the link.
+   `near`: the ring belongs to something selected on the page (`near.cap` says to what). It ends at its
+   edge: a press beyond it, a turn of the wheel or a key closes it and then does what it always does, so
+   typing over the selection or ctrl+c works as if the ring were not there. Opened from the keyboard
+   (`near.keys`) the arrows and Enter are the ring's. A slice with `off` says there why it cannot be
+   picked. `pick` gets the option, or null. */
+function openDial(cx, cy, opts, pick, onMark, near = null) {
   closeDial();
-  const n = opts.length;
-  cx = Math.max(DIAL_LBL + 90, Math.min(cx, innerWidth - DIAL_LBL - 90));
-  cy = Math.max(DIAL_LBL + 40, Math.min(cy, innerHeight - DIAL_LBL - 40));
+  const n = opts.length, g = near ? DIAL_NEAR : DIAL_G;
+  const mx = near ? g.out + 8 : g.lbl + 90, my = near ? g.out + 8 : g.lbl + 40;
+  cx = Math.max(mx, Math.min(cx, innerWidth - mx));
+  cy = Math.max(my, Math.min(cy, innerHeight - my - (near ? 40 : 0)));   // (the caption stands under a near ring)
   let cur = null;
-  const ring = sv('svg', { class: 'dring', width: 2 * DIAL_OUT, height: 2 * DIAL_OUT, viewBox: `${-DIAL_OUT} ${-DIAL_OUT} ${2 * DIAL_OUT} ${2 * DIAL_OUT}` });
+  const ring = sv('svg', { class: 'dring', width: 2 * g.out, height: 2 * g.out, viewBox: `${-g.out} ${-g.out} ${2 * g.out} ${2 * g.out}` });
   // a dark halo dims what lies under the ring; the slices glow on top of it, the marked one in cyan
-  const k = DIAL_IN / DIAL_OUT, defs = sv('defs');
-  defs.append(dialFade('dialShade', '#04060a', [[0, 0.85], [0.6, 0.6], [1, 0]]),
-    dialFade('dialFill', '#8fb4dc', [[k, 0.2], [0.45, 0.09], [0.8, 0.025], [1, 0]]),
-    dialFade('dialOn', '#5cc8ff', [[k, 0.6], [0.45, 0.28], [0.8, 0.07], [1, 0]]));
-  ring.append(defs, sv('circle', { class: 'dshade', r: DIAL_OUT }), sv('circle', { class: 'dhole', r: DIAL_IN - 4 }), sv('circle', { class: 'dcore', r: 2.5 }));
+  const k = g.in / g.out, defs = sv('defs');
+  defs.append(dialFade('dialShade', '#04060a', near ? [[0, 0.97], [0.86, 0.95], [1, 0.9]] : [[0, 0.85], [0.6, 0.6], [1, 0]], g.out),
+    dialFade('dialFill', '#8fb4dc', [[k, 0.2], [0.45, 0.09], [0.8, 0.025], [1, 0]], g.out),
+    dialFade('dialOn', '#5cc8ff', [[k, 0.6], [0.45, 0.28], [0.8, near ? 0.14 : 0.07], [1, near ? 0.08 : 0]], g.out));
+  ring.append(defs, sv('circle', { class: 'dshade', r: g.out }), sv('circle', { class: 'dhole', r: g.in - 4 }), sv('circle', { class: 'dcore', r: 2.5 }));
+  if (near) ring.append(sv('circle', { class: 'drim', r: g.out - 1 }));
   const segs = opts.map((o, i) => {
-    const g = sv('g', { class: 'dseg', 'data-k': o.key });
-    g.append(sv('path', { class: 'dbody', d: dialPath(i, n) }), sv('path', { class: 'dedge', d: dialArc(i, n, DIAL_IN + 2) }));
-    ring.append(g);
-    return g;
+    const s = sv('g', { class: 'dseg', 'data-k': o.key });
+    s.append(sv('path', { class: 'dbody', d: dialPath(i, n, g) }), sv('path', { class: 'dedge', d: dialArc(i, n, near ? g.out - 1 : g.in + 2) }));
+    ring.append(s);
+    return s;
   });
   const pills = opts.map((o, i) => {
     const a = i * dialSize(n) * Math.PI / 180;
-    return h('div', { class: 'dpill', 'data-k': o.key, style: `left:${Math.round(DIAL_LBL * Math.cos(a))}px;top:${Math.round(DIAL_LBL * Math.sin(a))}px` },
-      h('b', {}, o.label), h('span', {}, o.hint));
+    return h('div', { class: 'dpill' + (o.off ? ' off' : ''), 'data-k': o.key, style: `left:${Math.round(g.lbl * Math.cos(a))}px;top:${Math.round(g.lbl * Math.sin(a))}px` },
+      h('b', {}, o.label), near ? null : h('span', {}, o.hint));
   });
-  dial.replaceChildren(ring, ...pills);
+  // (eight slices have no room for a hint each: the marked one's stands under the ring)
+  const cap = near ? h('div', { class: 'dcap', style: `top:${g.out + 8}px` }) : null;
+  dial.replaceChildren(...nn([ring, pills, cap]));
+  dial.className = near ? 'near' : '';
   dial.style.left = cx + 'px'; dial.style.top = cy + 'px'; dial.hidden = false;
   const mark = o => {
     cur = o;
-    for (const el of [...segs, ...pills]) el.classList.toggle('on', !!o && el.dataset.k === o.key);
+    for (const el of [...segs, ...pills]) el.classList.toggle('on', !!o && !o.off && el.dataset.k === o.key);
+    if (cap) { cap.textContent = o ? o.off || o.hint : near.cap || ''; cap.classList.toggle('off', !!(o && o.off)); }
     if (onMark) onMark(o);
   };
-  const at = ev => {
-    const dx = ev.clientX - cx, dy = ev.clientY - cy;
-    return Math.hypot(dx, dy) < DIAL_IN ? null : opts[dialSlice(n, Math.atan2(dy, dx) * 180 / Math.PI)];
-  };
-  const done = (o, ev) => { closeDial(); pick(o, ev); };
+  const far = ev => Math.hypot(ev.clientX - cx, ev.clientY - cy);
+  const at = ev => (far(ev) < g.in || (near && far(ev) > g.out) ? null
+    : opts[dialSlice(n, Math.atan2(ev.clientY - cy, ev.clientX - cx) * 180 / Math.PI)]);
+  const done = (o, ev) => { closeDial(); pick(o && !o.off ? o : null, ev); };
   const mv = ev => mark(at(ev));
-  const eat = ev => { ev.preventDefault(); ev.stopPropagation(); };
+  const eat = ev => { ev.preventDefault(); ev.stopImmediatePropagation(); };
   const down = ev => {
+    if (near) {   // beyond the edge: closed, and the press goes on to what it hit. Inside: see `click`
+      if (far(ev) > g.out) done(null, ev);
+      else ev.stopImmediatePropagation();
+      return;
+    }
     eat(ev);
     // the click that follows this press must not reach the canvas (it would take the focus away)
     addEventListener('click', eat, { capture: true, once: true });
     setTimeout(() => removeEventListener('click', eat, true), 600);
     done(ev.button === 0 ? at(ev) : null, ev);
   };
+  // (picked on the click, the last event of a press: its mouseup would else reach the text under the ring.
+  // The press itself takes neither the keyboard nor the selection from the text)
+  const hold = ev => { if (dial.contains(ev.target)) eat(ev); };
+  const click = ev => { if (dial.contains(ev.target)) { eat(ev); done(at(ev), ev); } };
   const wheel = () => done(null, null);
-  const key = ev => {
-    ev.preventDefault(); ev.stopPropagation();
-    if (ev.key in DIAL_KEY) return mark(opts[dialSlice(n, DIAL_KEY[ev.key])]);
-    if (ev.key === 'Enter' && cur) return done(cur, null);
-    if (ev.key === 'Escape') done(null, null);
+  dialKeys = ev => {
+    if (near && !near.keys && ev.key !== 'Escape') {   // (a modifier alone is the start of a ctrl+c)
+      if (!['Shift', 'Control', 'Alt', 'Meta', 'CapsLock', 'AltGraph'].includes(ev.key)) done(null, null);
+      return;
+    }
+    const i = opts.indexOf(cur);
+    if (ev.key in DIAL_KEY) { eat(ev); return mark(opts[near ? dialTurn(n, i, DIAL_KEY[ev.key]) : dialSlice(n, DIAL_KEY[ev.key])]); }
+    if (near && ev.key === 'Tab') { eat(ev); return mark(opts[(i + (ev.shiftKey ? n - (i < 0 ? 0 : 1) : 1)) % n]); }
+    if (ev.key === 'Enter' && cur) { eat(ev); return done(cur, null); }
+    if (ev.key === 'Escape') { eat(ev); return done(null, null); }
+    if (!near) return eat(ev);
+    if (!['Shift', 'Control', 'Alt', 'Meta'].includes(ev.key)) done(null, null);
   };
-  const on = [['pointermove', mv], ['pointerdown', down], ['keydown', key], ['wheel', wheel]];
+  const on = [['pointermove', mv], ['pointerdown', down], ['wheel', wheel], ...(near ? [['mousedown', hold], ['mouseup', hold], ['click', click]] : [])];
   for (const [t, f] of on) addEventListener(t, f, true);
   dialOff = () => { for (const [t, f] of on) removeEventListener(t, f, true); };
   mark(null);
 }
-function closeDial() { dial.hidden = true; if (dialOff) { dialOff(); dialOff = null; } }
+function closeDial() { dial.hidden = true; dialKeys = null; if (dialOff) { dialOff(); dialOff = null; } }
+// (one listener from the start, so that the open ring has a key before the terminal under it does)
+addEventListener('keydown', e => { if (dialKeys) dialKeys(e); }, true);
 function tip(key, text, ms = 8000) {
   S.tips = S.tips || new Set();
   if (S.tips.has(key)) return;

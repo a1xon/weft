@@ -1,6 +1,6 @@
 /* the dial */
 #dial{position:fixed;z-index:44;width:0;height:0;pointer-events:none}
-#dial .dring{position:absolute;left:-170px;top:-170px;overflow:visible}
+#dial .dring{position:absolute;transform:translate(-50%,-50%);overflow:visible}
 #dial .dshade{fill:url(#dialShade)}
 #dial .dbody{fill:url(#dialFill)}
 #dial .dseg.on .dbody{fill:url(#dialOn)}
@@ -13,5 +13,19 @@
 #dial .dpill span{font:500 calc(10.5px*var(--fs))/1.35 var(--mono);color:var(--i2);white-space:normal;width:166px;opacity:0;transition:opacity .1s}
 #dial .dpill.on b{color:var(--cy);text-shadow:0 0 10px rgba(92,200,255,.55),0 0 6px #000}
 #dial .dpill.on span{opacity:1}
+/* on a part of a text (96-editor.js): over an open terminal, with an edge, since a press beyond it closes it */
+#dial.near{z-index:57}
+#dial.near .dring{pointer-events:auto;cursor:pointer}
+#dial.near .drim{fill:none;stroke:var(--l2);stroke-width:1}
+#dial.near .dedge{stroke:none}
+#dial.near .dseg.on .dedge{stroke:var(--cy)}
+#dial.near .dpill{pointer-events:none}
+#dial.near .dpill b{color:var(--i1)}
+#dial.near .dpill.on b{color:var(--cy)}
+#dial.near .dpill.off b{color:var(--i4)}
+#dial .dcap{position:absolute;transform:translateX(-50%);width:max-content;max-width:440px;padding:5px 11px;background:rgba(4,6,10,.96);border:1px solid var(--l2);
+  color:var(--i1);font:500 calc(11px*var(--fs))/1.35 var(--mono);text-align:center}
+#dial .dcap:empty{display:none}
+#dial .dcap.off{color:var(--am)}
 .prlink{display:block;color:var(--cy);font:600 calc(11.5px*var(--fs)) var(--mono);text-decoration:underline;text-underline-offset:3px;word-break:break-all;margin:2px 0}
 .nw[data-step=true] .ag{border-style:dashed;color:var(--cy);border-color:var(--cy2)}

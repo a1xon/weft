@@ -23,7 +23,7 @@ function connect() {
   ws = new WebSocket(`${proto}://${location.host}/ws?t=${encodeURIComponent(token)}`);
   ws.onopen = () => { $('#banner').hidden = true; const d = $('#liveDot'); d.className = 'live-dot'; d.textContent = 'live'; };
   ws.onmessage = e => onMsg(JSON.parse(e.data));
-  ws.onclose = () => { if (gone) return; if (leaving) return farewell(leaving); $('#banner').hidden = false; const d = $('#liveDot'); d.className = 'live-dot off'; d.textContent = 'offline'; setTimeout(connect, 1000); };
+  ws.onclose = () => { edLost(); if (gone) return; if (leaving) return farewell(leaving); $('#banner').hidden = false; const d = $('#liveDot'); d.className = 'live-dot off'; d.textContent = 'offline'; setTimeout(connect, 1000); };
 }
 function send(op, args = {}) { if (ws && ws.readyState === 1) ws.send(JSON.stringify({ op, ...args })); }
 function req(op, args = {}, wait = 8000) {
@@ -56,6 +56,7 @@ function onMsg(m) {
       redrawPrompts();
       break;
     }
+    case 'write': onWrite(m); break;
     case 'usage': S.usage[m.agent] = m.usage; usageAsking[m.agent] = false; S.usageV++; redrawPrompts(); break;
     case 'toast': if (!(netBuilding && m.k === 'info' && / is now asked of /.test(m.m))) toast(m.k, m.m); break;
     // a card made from the browser (weft marks): in view when the person comes back, unless they are here working

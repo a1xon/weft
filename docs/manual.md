@@ -71,6 +71,7 @@ Every card is one agent (one tmux window). What you can do, without a menu:
 | `Shift+Enter` in an open Claude Code terminal | a new line in the message, as in weft's boxes (sent as `Esc`+`Enter`: tmux sends a plain `Enter` for it, which sends the message) |
 | typing in an open terminal | every key is the agent's while it is open, `Esc` and `Ctrl+K` too, wherever you clicked last (the header, a button, a drag over the text); *back to canvas* or a click outside leaves. Letters made of two keys (`^`, `´` and `` ` `` on a German keyboard, the compose key, an input method) arrive whole. The cursor is a solid block, hollow while another window is in front |
 | `Ctrl+C` / `Ctrl+Shift+C` in an open terminal | copies what you selected there; with nothing selected `Ctrl+C` goes to the agent (interrupt). `Ctrl+V` and `Ctrl+Shift+V` paste |
+| select text in an open terminal | it lands in the **scratchpad** beside the terminal, tidied (the terminal's line breaks, frames and markers taken out), and a ring opens at the pointer with what can be done with it; a press beside the ring closes it. A word picked by a double click does neither. See [Writing with a model on this machine](#writing-with-a-model-on-this-machine) |
 | click a link in an open terminal | opens it: a web address in the browser, a file or folder with the desktop's program for it. Codex shows a markdown link by its label alone (underlined, the address left out); weft reads where each label goes from the session log the running Codex keeps open, so *Release ZIP* opens `data/releases/….zip` (relative to the folder the session works in). Web addresses written out in the text are links too |
 | `Ctrl+Z` in an open terminal | Claude Code takes back what you typed (its `Ctrl+_`); no agent's program gets the key itself, which would suspend it with no shell to bring it back. A command card's shell does |
 | *result* / *live* in a card's corner | what the card shows: its terminal (*live*) while it works, its **result** once it is done, small and laid out as the reader lays it out. A report (`weft done`) is shown from its start, and so is the agent's last message when weft read it off the screen; any other result weft only read off the screen is shown from its end, and as *live* while its terminal is still there. A resting agent has no terminal, so its card has no switch |
@@ -1076,6 +1077,50 @@ minutes, and unload the model the card works with.
 A model ollama serves here also writes for you, without an agent around it: nothing leaves the
 machine, nothing is billed, and no harness prompt has to be read first.
 
+**The scratchpad beside a terminal.** A card's terminal, opened large, has a dark notepad on its
+right (*scratchpad* in its header shows or hides it; the choice is kept): loose pieces of text, not one
+prompt. Text you **select in the terminal lands in it by itself**, tidied: rows the program or the
+terminal wrapped are one line again, a box's frame goes (a table becomes a Markdown table), Claude
+Code's markers and the terminal's indentation go, lists and headings stay apart. A word picked by a
+double click never lands. What you selected stays selected: `Ctrl+C` copies it, any other key goes to
+the agent. Each card has its own text, kept in this browser.
+
+**Select a part, and a ring opens at the pointer** with what can be done with exactly that part, in the
+terminal (for what landed) as in the scratchpad. A press beside the ring closes it, and so does `Esc`,
+the wheel, or typing: keys do what they always do, so you can write over the part or copy it as if no
+ring were there. The slices are always in the same places:
+
+| | |
+| --- | --- |
+| left: *send to cli* | that part, to the card on the left, as the bar would send it: an answer to its question, a queued prompt while it works. (On a part selected in the terminal: *copy*, the tidied text) |
+| upper left: *prompt* | notes turned into a clear instruction for an agent (the card's task as context) |
+| up: *shorter* | every fact, number and instruction kept, the rest dropped |
+| upper right: *rephrase* | clear and natural, every fact kept |
+| right: *say…* | your own instruction for that part (`Enter`); your last four are there to click |
+| lower right: *explain* | what it says in plain words, and what you have to decide (the card's task as context) |
+| down: *answer* | your reply to the agent: each question answered in order, its recommendation taken unless the text says otherwise, unsure answers marked *(check)* |
+| lower left: *more* | a second ring: *fix* (spelling, grammar and punctuation only), *summary* (a few bullet points), *titles* (5 options), *seo* (3 search snippets: a title of at most 60 characters, a description of 140-155), *pitch* (2 or 3 sentences) |
+
+Each answer comes **into the text, right under its part**, as it is written; the lines below make room.
+You can ask about several parts at once (ollama writes one after the other) and go on writing: an
+answer stays with its part. *replace* puts it in place of the part (`Ctrl+Z` takes it back), *keep
+below* under it as a paragraph, *send to cli* sends it to the card as it is, *copy* copies it, *×* drops
+it. *stop* hangs up, and ollama stops writing; what came so far can still be used. Close the terminal
+and the model goes on: weft says when the answer is ready, and it waits in the scratchpad, also after a
+reload. Every answer is in the language of the text.
+
+From the keyboard: **`Tab`** opens the ring on the selected part, or on the paragraph the cursor is in
+(arrows turn to a slice, `Enter` picks it). **`Ctrl+Enter`** sends that part or paragraph to the card,
+never the whole scratchpad. `Esc` gives the keyboard back to the terminal.
+
+The model's name in the header opens a menu: ollama's models (the local agent's first, *in memory*
+marked; the choice is kept), *let it think first* (off by default; Qwen then thinks at *low*: on this
+machine that takes minutes) and *take what I select in the terminal* (off: a selection there neither
+lands nor opens the ring). The first request reads the model into memory, a minute or two; Qwen then
+answers a paragraph in about 10-20 s. While a local card works, a request waits between that card's
+requests, and is written with the card's model if you picked another: ollama holds one model in
+memory, and switching would cost the card and you minutes each way (the scratchpad says so).
+
 **On a website**, the edit mode's *✎ write* (see [Marks from the browser](#marks-from-the-browser))
 asks the same models for a text of the page, or for its search title and description. Its answer
 comes whole, not word by word.
@@ -1262,7 +1307,8 @@ src/engine/        the single actor that owns all state
     marks.rs       a mark from the browser becomes a card: a new agent set up like the launch pad's, or a queued prompt
     writing.rs     the scratchpad's writing jobs: streamed to the page that asked, giving way to a local card at work
     moves.rs       cards moved to another board: packed here, taken in there, a working agent's window moved along
-web/               index.html (the shell), css/*.css and js/*.js (joined in file order); dev.js (dev only)
+web/               index.html (the shell), css/*.css and js/*.js (joined in file order; 96-editor.js is the
+                   scratchpad beside a terminal); dev.js (dev only)
 extension/         the browser extension: background.js (button, screenshots, native messaging), mark.js (the
                    picker and the note box), tune.js (the model and reasoning pickers of both boxes),
                    prompts.js (the prompt boxes a local page asks for), probe.js (in the page's own world: components, console),
