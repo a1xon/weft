@@ -319,6 +319,18 @@ async fn handle(req: Value) -> Value {
             Ok(s) => send(s).await.unwrap_or_else(|e| json!({"ok": false, "error": e})),
             Err(e) => json!({"ok": false, "error": format!("not understood: {e}")}),
         },
+        // a text written by a model on this machine (write.rs): the page editor's write menu
+        "write" => match serde_json::from_value::<crate::write::Ask>(req) {
+            Ok(a) => match crate::write::ask(&a).await {
+                Ok((text, stats)) => json!({"ok": true, "text": text, "stats": stats}),
+                Err(e) => json!({"ok": false, "error": e}),
+            },
+            Err(e) => json!({"ok": false, "error": format!("not understood: {e}")}),
+        },
+        "write_models" => match crate::write::installed(&crate::write::local_order(&model::load_config())).await {
+            Ok(m) => json!({"ok": true, "models": m.iter().map(|(n, s)| json!({"name": n, "size": s})).collect::<Vec<_>>(), "loaded": crate::write::loaded().await}),
+            Err(e) => json!({"ok": false, "error": e}),
+        },
         op => json!({"ok": false, "error": format!("unknown request {op:?}")}),
     }
 }

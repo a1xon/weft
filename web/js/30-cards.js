@@ -337,6 +337,8 @@ function statusText(n, r) {
   if (r.hand_wait) return r.hand_phase === 'asking' ? `taking over \u00b7 ${r.hand_wait} is writing the note` : `taking over \u00b7 waiting for ${r.hand_wait} to finish`;
   // weft types nothing into its box while you write there: what is queued goes in after you send it (or clear it)
   if (r.held_typing) return `holds ${r.queue.length} queued \u00b7 you are typing in its terminal`;
+  // one card at a time on a model of this machine: it goes when that one's turn is over
+  if (r.held_serial) return `waits for ${r.held_serial} \u00b7 one at a time on the local model`;
   switch (st) {
     case 'new': return 'not started';
     case 'draft': return 'draft · enter runs it';

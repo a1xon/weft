@@ -636,6 +636,13 @@ weft extension                 # once: then "Load unpacked" the folder it names 
   Stopping edit mode leaves the changes on the card: done on any page of the site, or the card's
   own run button, starts it later. On dev hosts and local files a page that reloads keeps editing,
   and `Ctrl+Z` still takes back what was saved.
+* **Write it anew**: *✎ write* in the bar has a model on this machine write the text you are
+  editing anew (*rephrase*, *shorter*, *fix*, *titles*, *pitch*, or what you type), with the page as
+  context. *use* puts an answer in place as if you had typed it, so `Enter` keeps it like any change
+  (into the file, or onto the site's card). *seo of this page* proposes search titles and
+  descriptions, each with its length; *title → card* and *description → card* put the one you pick
+  onto the site's card, whose agent changes it where it comes from (and Gemini writes the other
+  languages, as for every text). See [Writing with a model on this machine](#writing-with-a-model-on-this-machine).
 
 **Prompt boxes a page asks for.** A page opened from this machine can have a prompt box wherever it
 wants one: say what should change right there, to a new agent (with its model and reasoning) or an
@@ -1018,6 +1025,61 @@ While it works the chip says *fixing*, the failed cards say who is on them, and 
 shows that agent instead of starting a second one. If it gives up, the next click starts a new one,
 told about it too.
 
+### Models on this machine
+
+The agent *Local (ollama)* (`claude-local`) is Claude Code on a model that
+[ollama](https://ollama.com) serves on this machine: `qwen4:35b-a3b` (thinks at *low*, *high* or
+*xhigh*), `gemma4:31b-it-q4_K_M` or `gemma4:31b-it-q8_0` (no thinking: at a few tokens a second
+its thoughts take longer than the answer), or any other model ollama has (*other…*). It is
+made for a PC without a big GPU, where the model runs from RAM: Qwen 4 writes 6-11 tokens a second
+there, Gemma 4 about 4-5 (`q4_K_M`; `q8_0` about 1), and they read a prompt at 33-110 tokens a
+second. That is slow, but a card works: a small task (write a file, check it, report) took Gemma
+3 minutes and Qwen 2, once its model was in memory. A first answer takes a few minutes, every
+step after it a minute or less.
+
+It runs `weft claude-local` (the script is `extra/claude-local.sh`), which sets Claude Code up for
+that:
+
+* the model is **read into memory before Claude Code starts**, in one pass, with the progress on
+  the card. From a hard disk that is three minutes for Qwen; the parts of Qwen that are only
+  mapped (its n-gram tables) would otherwise come from the disk one page at a time in the first
+  prompts. It waits for a card of the board that starts before it (two models read in at once
+  push each other out of memory) or that works with another model, and then unloads the other
+  model, since two do not fit; never while that one answers a request.
+* Claude Code gets **a short prompt**: no MCP servers, no skills, only the tools Bash, Read, Edit
+  and Write (`WEFT_LOCAL_TOOLS` changes the list). Its usual one is three times as long.
+* every model name Claude Code uses for side requests is the same model, it **waits** up to an hour
+  for an answer to begin, and its **context** is the one ollama gives the model
+  (`OLLAMA_CONTEXT_LENGTH` of the ollama service; `WEFT_LOCAL_CONTEXT` overrides it), so it
+  compacts in time.
+* an answer is at most **8k tokens** (`WEFT_LOCAL_MAX_OUTPUT`). Claude Code compacts at the context
+  less what it keeps free for an answer (up to 20k) less 13k: with a 32k context and its usual
+  reserve that is below zero, and it compacted after every step, minutes each time. Now it
+  compacts at 11.5k tokens of a 32k context; give ollama 64k (`OLLAMA_CONTEXT_LENGTH=65536`, about
+  1 GB more memory for Qwen, 1.5 GB for Gemma) and it is 44k.
+* a card without a reasoning level thinks at *high*, Qwen's own default, not at the level set for
+  Claude in Claude Code's settings. Gemma does not think at all: ollama lets it unless the request
+  says so, and the script does.
+
+**One card at a time.** ollama answers one request at a time and holds one model in memory: two
+cards at once would make both wait, or load the other model from the disk for every request. So
+while one local card of a board works on a prompt, what the others have queued waits (*waits for … · one at a
+time on the local model*), and the one that waited longest goes next. (Cards on two boards do not
+see each other: there ollama makes the second one wait, and the long waits above keep it from
+giving up.) Agents that name the same
+`serial` in the config take turns this way; it is `"ollama"` for this one. Card names and the
+reading of reports still go to Claude (`haiku`, `sonnet`): on a local model they would take
+minutes, and unload the model the card works with.
+
+### Writing with a model on this machine
+
+A model ollama serves here also writes for you, without an agent around it: nothing leaves the
+machine, nothing is billed, and no harness prompt has to be read first.
+
+**On a website**, the edit mode's *✎ write* (see [Marks from the browser](#marks-from-the-browser))
+asks the same models for a text of the page, or for its search title and description. Its answer
+comes whole, not word by word.
+
 ## CLI
 
 ```
@@ -1104,6 +1166,10 @@ the CLI prints right before its id when it ends (codex `codex resume `, agy `--c
 the agent's own `cmd`, before the flags weft adds. An agent without them starts every process anew,
 and its first prompt then says what the card did before.
 
+**Turns.** Agents that name the same `serial` take turns: while a card of one of them works on a
+prompt, what the others have queued waits, and the one that waited longest goes next (for a model
+served on this machine; see [Models on this machine](#models-on-this-machine)).
+
 ## How it works
 
 * `tmux -C` (control mode) streams every pane's output as events. The daemon feeds each pane
@@ -1161,6 +1227,7 @@ src/asks.rs        what an answer still asks the person, with answers to pick: a
 src/client.rs      the small HTTP client the CLI commands use
 src/browser.rs     marks from the browser: the native messaging host, which board a page's server or a local file belongs to, `weft extension`
 src/pageedit.rs    text edited on a page (the extension's edit mode), written into the HTML file it came from, and taken back
+src/write.rs       writing with a model on this machine: what each action asks ollama, its answer streamed (HTTP/1.0, no client library)
 src/engine/        the single actor that owns all state
     mod.rs         the Engine, its events, the loop and its heartbeat
     state.rs       what is known per node while it runs (Rt), and what survives a restart
@@ -1193,6 +1260,7 @@ src/engine/        the single actor that owns all state
     boards.rs      this board's live file, the other boards for the pages, open / rename / forget, shared settings
     collect.rs     text changed on a website that weft does not write itself, collected on one card per site until done
     marks.rs       a mark from the browser becomes a card: a new agent set up like the launch pad's, or a queued prompt
+    writing.rs     the scratchpad's writing jobs: streamed to the page that asked, giving way to a local card at work
     moves.rs       cards moved to another board: packed here, taken in there, a working agent's window moved along
 web/               index.html (the shell), css/*.css and js/*.js (joined in file order); dev.js (dev only)
 extension/         the browser extension: background.js (button, screenshots, native messaging), mark.js (the

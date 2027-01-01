@@ -9,7 +9,9 @@
 // page a framework renders ("Vue") is not written: its changes gather on that card, done (ctrl+⏎)
 // starts it (Claude, Sonnet, high, the prompt with every change). A site with no server here (a
 // "live website": a name mapped to the test server) asks once which board collects for it. Needs
-// a full Chromium (chrome-headless-shell has no extensions): CHROME, else Playwright's.
+// a full Chromium (chrome-headless-shell has no extensions): CHROME, else Playwright's. The write
+// menu: a model on this machine (a fake ollama here, at OLLAMA_HOST) writes the clicked text anew,
+// put in place as if typed, and the page's search description, which goes onto the card.
 const { chromium } = require(process.env.PLAYWRIGHT);
 const { spawn, spawnSync } = require('child_process');
 const fs = require('fs');
@@ -33,6 +35,24 @@ async function until(f, ms = 6000) {
   for (let t = 0; t < ms; t += 100) { const v = await f(); if (v) return v; await sleep(100); }
   return await f();
 }
+
+// a fake ollama for the write menu: what it was asked is kept; a search snippet when asked for one
+const asked = [];
+const SNIPPETS = 'Title: Schläger für jedes Spiel\nDescription: Finde den Schläger, der zu deinem Spiel passt: Hölzer und Beläge im Vergleich, mit Werten für Tempo, Spin und Kontrolle.\n\n'
+  + 'Title: Tischtennis-Schläger im Vergleich\nDescription: Hölzer und Beläge nach Tempo, Spin und Kontrolle verglichen, damit du den Schläger findest, der zu deinem Spiel passt.';
+const fakeOllama = require('http').createServer((req, res) => {
+  let body = ''; req.on('data', d => { body += d; });
+  req.on('end', () => {
+    const json = v => { res.writeHead(200, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(v)); };
+    if (req.url === '/api/tags') return json({ models: [{ name: 'gemma4:31b-it-q4_K_M', size: 20e9 }, { name: 'qwen4:35b-a3b', size: 36e9 }] });
+    if (req.url === '/api/ps') return json({ models: [] });
+    const b = JSON.parse(body); asked.push(b);
+    const text = /search result snippet/.test(b.messages[0].content) ? SNIPPETS : 'Schläger für jedes Match';
+    res.writeHead(200, { 'Content-Type': 'application/x-ndjson' });
+    for (const w of text.split(/(?<= )/)) res.write(JSON.stringify({ model: b.model, message: { role: 'assistant', content: w }, done: false }) + '\n');
+    res.end(JSON.stringify({ model: b.model, message: { role: 'assistant', content: '' }, done: true, eval_count: 9, eval_duration: 1e9 }) + '\n');
+  });
+});
 
 const S = W + '/proj/site';
 const INDEX = `<!doctype html><html lang="en"><meta charset="utf-8"><title>Shop</title>
@@ -61,6 +81,7 @@ const VUE = `<!doctype html><html lang="de"><meta charset="utf-8"><title>App</ti
 (async () => {
   const chrome = fullChrome();
   if (!chrome) { console.log('SKIP edit: no full Chromium (set CHROME)'); return; }
+  await new Promise(r => fakeOllama.listen(Number((process.env.OLLAMA_HOST || '127.0.0.1:11999').split(':').pop()), '127.0.0.1', r));
 
   // --- the extension, its host told to the test browser; the test copy may run anywhere (no
   // toolbar click headless) and opens its bar's shadow root so it can be read
@@ -271,6 +292,50 @@ const VUE = `<!doctype html><html lang="de"><meta charset="utf-8"><title>App</ti
     ok(!(await p.locator('weft-edit .done').isVisible()), 'nothing waits any more');
     await p.keyboard.press('Escape'); await sleep(300);
 
+    // --- the write menu: a model on this machine writes the clicked text anew (the page as its file
+    // has it again: a framework's text is never written to it)
+    await p.goto(`http://127.0.0.1:${port}/vue.html`); await sleep(500);
+    await editKey(false);
+    await until(on, 3000);
+    await p.locator('weft-edit .wr').click();
+    ok(await until(async () => (await p.locator('weft-edit .wm option').allInnerTexts()).join('|') === 'qwen4:35b-a3b|gemma4:31b-it-q4_K_M'),
+      'the write menu lists the models ollama has, the local agent\'s order first: ' + (await p.locator('weft-edit .wm option').allInnerTexts()).join('|'));
+    ok(await p.locator('weft-edit .wacts button[data-w="rephrase"]').isDisabled(), 'nothing to rephrase before a text is clicked');
+    const sub = await wordAt('#sub', 'Spiel');
+    await p.mouse.click(sub.x, sub.y); await sleep(200);
+    ok(!(await p.locator('weft-edit .wacts button[data-w="rephrase"]').isDisabled()), 'a text clicked: it can be written anew');
+    await p.locator('weft-edit .wacts button[data-w="rephrase"]').click();
+    ok(await until(async () => (await p.locator('weft-edit .wout .wo').count()) === 1, 10000), 'the answer is offered: ' + await p.locator('weft-edit .wst').innerText());
+    const wa = asked[asked.length - 1];
+    ok(wa && wa.model === 'qwen4:35b-a3b' && /reads clearly/.test(wa.messages[0].content) && wa.messages[1].content.endsWith('Schläger für jedes Spiel')
+      && /A p on the web page "App" \(http:\/\/127\.0\.0\.1:\d+\/vue\.html\)\. What is written goes in its place/.test(wa.messages[1].content), 'asked to rephrase that text, with the page as context');
+    ok(/qwen4 · rephrase · \d+ s · 9\.0 tok\/s/.test(await p.locator('weft-edit .wst').innerText()), 'how long it took: ' + await p.locator('weft-edit .wst').innerText());
+    await p.locator('weft-edit .wout button[data-use="0"]').click(); await sleep(150);
+    ok((await p.locator('#sub').innerText()) === 'Schläger für jedes Match', 'use puts it in place, as if typed');
+    await p.keyboard.press('Enter');
+    ok(await until(async () => /vue renders this text: on n\d+/.test(await say())), '⏎ keeps it like any change: ' + await say());
+    let wcard = flow().nodes.find(n => n.collect && n.draft && !/live\.test/.test(n.collect.site));
+    ok(wcard && wcard.prompt.includes('"Schläger für jedes Spiel" -> "Schläger für jedes Match"'), 'the card has it: ' + (wcard ? wcard.prompt.split('\n').filter(l => /->/.test(l)).join(' | ') : 'no card'));
+    // the page's search snippet: the description used goes onto the card
+    await p.locator('weft-edit .wacts button[data-w="seo"]').click();
+    ok(await until(async () => (await p.locator('weft-edit .wout .wo').count()) === 2, 10000), 'two search snippets are offered');
+    ok(/seo/.test(await p.locator('weft-edit .wst').innerText()) && /Write 3 options of a search result snippet/.test(asked[asked.length - 1].messages[0].content)
+      && /Willkommen/.test(asked[asked.length - 1].messages[1].content), 'asked for them with what the page says');
+    const lens = SNIPPETS.split('\n').filter(Boolean).map(l => l.replace(/^\w+: /, '').length).join(',');
+    ok((await p.locator('weft-edit .wout .wo small').allInnerTexts()).join(',') === lens, 'each with its length in characters: ' + lens);
+    await p.locator('weft-edit .wout button[data-sd="1"]').click();
+    ok(await until(async () => /the search description: on n\d+ .*\(2 changes\)/.test(await say())), 'description → card: ' + await say());
+    wcard = flow().nodes.find(n => n.id === wcard.id);
+    ok(wcard.prompt.includes('"" -> "Hölzer und Beläge nach Tempo, Spin und Kontrolle verglichen, damit du den Schläger findest, der zu deinem Spiel passt."')
+      && wcard.prompt.includes('the page\'s search description (<meta name="description">)'), 'on the card, for its agent to put where it comes from');
+    await p.screenshot({ path: W + '/edit-5-write.png' });
+    // a key typed into the menu's own field is that field's (esc there does not stop editing)
+    await p.mouse.click(sub.x, sub.y); await sleep(200);
+    await p.locator('weft-edit .whow').click(); await p.keyboard.type('kürzer'); await p.keyboard.press('Escape'); await sleep(200);
+    ok(await on(), 'esc in the menu\'s field leaves editing on');
+    await p.keyboard.press('Escape'); await sleep(200);
+    await p.keyboard.press('Escape'); await sleep(300);
+
     // --- a live website (no server of it on this machine): which board collects is asked once
     await p.goto(`http://live.test:${port}/`); await sleep(500);
     await editKey(false);
@@ -301,6 +366,7 @@ const VUE = `<!doctype html><html lang="de"><meta charset="utf-8"><title>App</ti
   } finally {
     await ctx.close();
     srv.kill();
+    fakeOllama.close();
   }
   console.log(fails ? `${fails} FAILED` : 'all passed');
   process.exitCode = fails ? 1 : 0;

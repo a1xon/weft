@@ -395,6 +395,9 @@ pub(super) struct Rt {
     pub(super) keyed_at: Option<Instant>,
     /// what is queued on it waits because the person is writing into its terminal (the card says so)
     pub(super) held_typing: bool,
+    /// what is queued on it waits for this card, which has its model (`AgentCfg::serial`), and since when
+    pub(super) held_serial: Option<String>,
+    pub(super) serial_since: Option<Instant>,
     /// this session was told what weft is (the first line of its first message)
     pub(super) briefed: bool,
     /// this session was given the status line rule in full (later prompts get a one-line reminder)
@@ -798,6 +801,8 @@ impl Rt {
             keyed: String::new(),
             keyed_at: None,
             held_typing: false,
+            held_serial: None,
+            serial_since: None,
             briefed: false,
             ruled: false,
             worktree: None,

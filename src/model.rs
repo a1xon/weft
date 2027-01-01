@@ -577,6 +577,13 @@ pub struct AgentCfg {
     /// Keys (tmux names) that end the CLI at its prompt the way a person would, so it names its session.
     #[serde(default)]
     pub exit_keys: Vec<String>,
+    /// Cards of the agents that name the same `serial` take turns: while one of them works on a
+    /// prompt, what the others have queued waits, and the one that has waited longest goes next.
+    /// For a model server on this machine that answers one request at a time and holds one model
+    /// in memory: two cards at once would make both wait, or load the other model from the disk
+    /// for every request. Empty = the card goes whenever it can.
+    #[serde(default)]
+    pub serial: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -773,6 +780,32 @@ fn default_agents() -> BTreeMap<String, AgentCfg> {
         ..AgentCfg::default()
     };
     m.insert("claude".into(), claude.clone());
+    // The same harness on a model that ollama serves on this machine, through `weft claude-local`
+    // (extra/claude-local.sh: the model read into memory first, a short prompt, long waits). Made
+    // for a PC without a big GPU, where Qwen 4 35B-A3B writes 6-11 tokens a second and Gemma 4 31B
+    // about 4-5 (q4_K_M; q8_0 about 1), and they read a prompt at 33-110 tokens a second: slow, but
+    // they work. One card at a time
+    // (`serial`): ollama answers one request at a time and holds one model in memory. Qwen thinks at
+    // its own levels (ollama passes them on), at high without one; Gemma does not think (the script
+    // sends "thinking": disabled: at one token a second its thoughts take longer than the answer).
+    // Answers are capped at 8k tokens, so Claude Code does not compact a 32k context after every
+    // step (extra/claude-local.sh). Cards are named and their reports read by
+    // Claude, as for the claude agent: a local model would take minutes for it, and unload the model
+    // the card works with.
+    m.insert(
+        "claude-local".into(),
+        AgentCfg {
+            cmd: "weft claude-local".into(),
+            label: "Local (ollama)".into(),
+            models: strings(&["qwen4:35b-a3b", "gemma4:31b-it-q4_K_M", "gemma4:31b-it-q8_0"]),
+            efforts: strings(&["low", "high", "xhigh"]),
+            effort_models: strings(&["qwen"]),
+            // no meter: the harness's /usage answers with the Claude plan's limits
+            usage_cmd: String::new(),
+            serial: "ollama".into(),
+            ..claude.clone()
+        },
+    );
     // SubQ Savant, reached through the same harness and the local proxy (ANTHROPIC_BASE_URL): it
     // always reasons before it answers, high by default, and takes only low, high or max ("none"
     // is refused with a 400). Its model id is subq-savant-latest: there is no "savant" alias in

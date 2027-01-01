@@ -992,6 +992,7 @@ fn agents_run_in_yolo_mode_unless_switched_off() {
         fork_arg: String::new(),
         resume_hint: String::new(),
         exit_keys: vec![],
+        serial: String::new(),
     };
     assert_eq!(agent_command(&aider, &n, true), "aider --yes");
     // environment assignments in front keep working: no `command` prefix, the flag still goes on
@@ -5729,4 +5730,74 @@ fn weft_checks_on_a_step_only_once_the_person_has_stopped_writing_to_it() {
     assert_eq!(e.rt["a"].waiting.as_ref().map(|w| w.checks), Some(1));
     assert!(e.rt["a"].typing.is_some());
     e.tmux = None;
+}
+
+/// 2026-12-19, user: "make sure both models are somewhat useable (in weft), even when they are very
+/// slow". A local model answers one request at a time and holds one model in memory: two cards at
+/// once would make both wait (Claude Code gave up on a request after five minutes), or load the
+/// other model from the disk for every request. Cards of the agents that share a `serial` take
+/// turns, the one that waited longest first; other agents go as before.
+#[test]
+fn cards_on_the_local_model_take_turns_and_the_longest_waiting_goes_first() {
+    let mut e = engine();
+    assert_eq!(e.cfg.agents["claude-local"].serial, "ollama");
+    assert_eq!(e.cfg.agents["claude"].serial, "", "Claude's own cards never wait for each other");
+    for (id, name, agent) in [("a", "qwen one", "claude-local"), ("b", "qwen two", "claude-local"), ("c", "gemma", "claude-local"), ("d", "cloud", "claude")] {
+        alive_agent(&mut e, id, name);
+        e.flow.nodes.iter_mut().find(|n| n.id == id).unwrap().agent = agent.into();
+        let r = e.rt.get_mut(id).unwrap();
+        r.armed = true;
+        r.finished = true;
+        r.painted = true;
+        r.status = Status::Done;
+        r.pane = Some(format!("%{id}"));
+    }
+    let (t, _typed) = Tmux::sink();
+    e.tmux = Some(t);
+    // "qwen one" is at work: the marker of a turn is on its screen
+    e.rt.get_mut("a").unwrap().turn = true;
+    let t0 = Instant::now();
+    e.enqueue("b", "task two".into(), "task two".into(), Src::You, false);
+    e.eval("b", t0 + Duration::from_secs(5));
+    e.enqueue("c", "task three".into(), "task three".into(), Src::You, false);
+    e.eval("c", t0 + Duration::from_secs(6));
+    e.enqueue("d", "task four".into(), "task four".into(), Src::You, false);
+    e.eval("d", t0 + Duration::from_secs(6));
+    for id in ["b", "c"] {
+        let r = &e.rt[id];
+        assert!(r.typing.is_none() && r.queue.len() == 1, "{id} waits with its prompt queued");
+        assert_eq!(r.held_serial.as_deref(), Some("qwen one"), "{id}'s card says for whom");
+    }
+    assert!(e.rt["d"].typing.is_some() && e.rt["d"].held_serial.is_none(), "a card of another agent goes at once");
+    // the turn is over: "gemma" is looked at first, but "qwen two" has waited longer
+    e.rt.get_mut("a").unwrap().turn = false;
+    e.eval("c", t0 + Duration::from_secs(60));
+    assert!(e.rt["c"].typing.is_none());
+    assert_eq!(e.rt["c"].held_serial.as_deref(), Some("qwen two"));
+    e.eval("b", t0 + Duration::from_secs(60));
+    assert!(e.rt["b"].typing.is_some() && e.rt["b"].held_serial.is_none(), "the one that waited longest goes");
+    e.eval("c", t0 + Duration::from_secs(61));
+    assert_eq!(e.rt["c"].held_serial.as_deref(), Some("qwen two"), "and the other waits for it now");
+    // a card that waits and then is taken out of the line (the person writes into it) holds nobody up
+    e.rt.get_mut("b").unwrap().typing = None;
+    e.cmd_text("c".into(), "x".into(), false);
+    e.eval("c", t0 + Duration::from_secs(62));
+    assert!(e.rt["c"].held_serial.is_none() && e.rt["c"].serial_since.is_none());
+    e.tmux = None;
+}
+
+#[test]
+fn the_local_agent_runs_claude_through_weft_on_the_models_of_this_machine() {
+    let e = engine();
+    let l = &e.cfg.agents["claude-local"];
+    assert_eq!(l.cmd, "weft claude-local");
+    assert_eq!(l.models[0], "qwen4:35b-a3b");
+    assert!(l.models.iter().any(|m| m.starts_with("gemma4:31b")));
+    // Qwen's own levels; Gemma takes none (the script switches its thinking off)
+    assert_eq!(tuning_args(l, "qwen4:35b-a3b", "xhigh"), " --model qwen4:35b-a3b --effort xhigh");
+    assert_eq!(tuning_args(l, "gemma4:31b-it-q4_K_M", "xhigh"), " --model gemma4:31b-it-q4_K_M");
+    // no meter (the harness would show the Claude plan's); names and reports are read by Claude
+    assert_eq!(l.usage_cmd, "");
+    assert!(l.title_cmd.starts_with("claude -p ") && l.asks_cmd.starts_with("claude -p "));
+    assert_eq!(l.session_arg, "--session-id {}");
 }

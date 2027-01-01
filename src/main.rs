@@ -20,6 +20,7 @@ mod term;
 mod tmux;
 mod web;
 mod words;
+mod write;
 
 use serde_json::json;
 use std::{
@@ -64,6 +65,9 @@ USAGE
                              linked to talk with; nobody else hears it
   weft retry <node> [text|-] run a finished card again with the input it had; the
                              text (what was fixed since) goes with its task
+  weft claude-local [args]   Claude Code on a model ollama serves on this machine (the
+                             claude-local agent): the model read into memory first,
+                             a short prompt, long waits (extra/claude-local.sh)
 
 Nodes can be addressed by id (n1) or by name.
 Agents live in tmux socket `weft`:  tmux -L weft attach
@@ -189,6 +193,7 @@ async fn real_main(args: Vec<String>) -> Result<i32, String> {
             Ok(0)
         }
         "shot" => shot(rest),
+        "claude-local" => claude_local(rest),
         "tell" => tell(rest),
         "retry" => retry(rest),
         "eta" => eta(rest),
@@ -559,6 +564,52 @@ fn shot(args: &[String]) -> Result<i32, String> {
     client::call(json!({"op": "feed_file", "node": node, "path": path.to_string_lossy(), "note": a.note()}))?;
     println!("shown to the reviewer; carry on");
     Ok(0)
+}
+
+/// The script behind the claude-local agent (it ends in `exec claude`).
+const CLAUDE_LOCAL: &str = include_str!("../extra/claude-local.sh");
+
+/// `weft claude-local [claude's arguments]`: Claude Code on a model ollama serves on this machine,
+/// set up in `extra/claude-local.sh`. With `--busy`, the other cards of this board on the same
+/// model server (`AgentCfg::serial`) that are at work now or go before this one, one per line:
+/// `name<TAB>busy|first<TAB>model` (the model empty when the card has none of its own). The script
+/// waits for them before it reads a model in or unloads one: between two requests of a turn ollama
+/// answers nothing, yet the turn goes on, and two cards that start together would read their
+/// models in at once, each pushing the other's out of memory. `first`: added before this one, and
+/// its first prompt has not gone in yet (it starts, shows its trust dialog, waits at its prompt).
+fn claude_local(args: &[String]) -> Result<i32, String> {
+    if args.first().map(String::as_str) == Some("--busy") {
+        let me = std::env::var("WEFT_NODE").unwrap_or_default();
+        let Ok(r) = client::call(json!({"op": "ls"})) else { return Ok(0) };
+        let cfg = model::load_config();
+        let nodes = r["nodes"].as_array().cloned().unwrap_or_default();
+        let serial_of = |n: &serde_json::Value| cfg.agents.get(n["agent"].as_str().unwrap_or("")).map(|a| a.serial.trim().to_string()).unwrap_or_default();
+        // (this card's own server; outside weft, or not found: any)
+        let mine = nodes.iter().find(|n| n["id"] == me.as_str()).map(&serial_of);
+        let num = |id: &str| id.trim_start_matches(|c: char| !c.is_ascii_digit()).parse::<u64>().unwrap_or(u64::MAX);
+        for n in &nodes {
+            let (id, status) = (n["id"].as_str().unwrap_or(""), n["status"].as_str().unwrap_or(""));
+            let serial = serial_of(n);
+            let same = !serial.is_empty() && mine.as_ref().is_none_or(|m| *m == serial);
+            let queued = n["queued"].as_u64().unwrap_or(0) > 0;
+            let first = num(id) < num(&me) && (status == "starting" || (queued && matches!(status, "attention" | "ready" | "idle")));
+            if id != me && same && (status == "busy" || first) {
+                let s = |k: &str| n[k].as_str().unwrap_or("").replace(['\t', '\n'], " ");
+                println!("{}\t{}\t{}", s("name"), if status == "busy" { "busy" } else { "first" }, s("model"));
+            }
+        }
+        return Ok(0);
+    }
+    use std::os::unix::process::CommandExt;
+    let me = std::env::current_exe().map_err(|e| e.to_string())?;
+    let err = std::process::Command::new("bash")
+        .arg("-c")
+        .arg(CLAUDE_LOCAL)
+        .arg("claude-local")
+        .args(args)
+        .env("WEFT_SELF", me)
+        .exec();
+    Err(format!("cannot run bash: {err}"))
 }
 
 /// `weft tell <id[,id]|all> <text|->`: an agent says something to the agents it talks with (the

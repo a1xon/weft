@@ -22,6 +22,10 @@ body.padopen #dock,body.padopen #zoom,body.padopen #tray,body.padopen #empty{vis
 .pline>.pyolo{margin-left:auto}
 .pctl .dl,.pchips .dl{font:500 calc(11.5px*var(--fs)) var(--mono);color:var(--i3)}
 .pagents.seg button{padding:7px 15px;font:600 calc(13px*var(--fs)) var(--display);letter-spacing:.03em}
+/* many agents: two rows of bordered cells */
+.pagents.many{display:grid;grid-template-columns:repeat(var(--cols),auto);border:0}
+.pagents.many button{border:1px solid var(--l1);margin:0 -1px -1px 0}
+.pagents.many button[aria-pressed=true]{position:relative;z-index:1;border-color:var(--cy2)}
 .pmodel{display:inline-flex;align-items:center;gap:8px;height:33px;padding:0 11px;border:1px solid var(--l1);font:500 calc(12.5px*var(--fs)) var(--mono);color:var(--i1)}
 .pmodel:hover{border-color:var(--cy2);color:var(--i0)}
 .pmodel b{font-weight:600;color:var(--i0);max-width:16ch;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}

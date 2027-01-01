@@ -183,6 +183,9 @@ function agentControls(c) {
   if (c.agents) {
     const sg = seg(c.agents.map(([k, v]) => [k, k, v.label || k]), c.agent, k => c.onAgent(k));
     sg.classList.add('pagents');
+    // more than four agents (claude-local, claude-savant, …) are two rows: one row that long squeezes
+    // the model and the reasoning level onto extra lines
+    if (c.agents.length > 4) { sg.classList.add('many'); sg.style.setProperty('--cols', Math.ceil(c.agents.length / 2)); }
     left.push(sg);
   }
   const meter = c.onModel && usageMeter(c.agent, c.model);

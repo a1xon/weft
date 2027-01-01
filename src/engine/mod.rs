@@ -69,6 +69,7 @@ mod titles;
 mod ui;
 mod usage;
 mod util;
+mod writing;
 
 pub use commands::Cmd;
 use commands::{Mv, SendMode};
@@ -337,6 +338,8 @@ pub struct Engine {
     /// models each agent's CLI reported, and which lookups are still running
     models: HashMap<String, Vec<(String, String)>>,
     models_busy: std::collections::HashSet<String>,
+    /// The scratchpad's writing jobs with a local model, by the page's job id (writing.rs).
+    writes: HashMap<String, tokio::task::AbortHandle>,
     /// how much of each agent's plan is used (see usage.rs)
     usage: usage::Usages,
     /// one git job at a time per folder: two commit steps merging into the same checkout would
@@ -429,6 +432,7 @@ impl Engine {
             last_check_sec: 0,
             models: HashMap::new(),
             models_busy: std::collections::HashSet::new(),
+            writes: HashMap::new(),
             usage,
             git_locks: HashMap::new(),
             last_save: Instant::now(),
@@ -716,6 +720,7 @@ impl Engine {
             Ev::Cmd { cmd: Cmd::CpDiff { id, n }, reply, .. } => self.cmd_cp_diff(id, n, reply),
             Ev::Cmd { cmd: Cmd::DirtDiff { top, path }, reply, .. } => self.cmd_dirt_diff(top, path, reply),
             Ev::Cmd { cmd: Cmd::TermLinks { id }, reply, .. } => self.cmd_term_links(id, reply),
+            Ev::Cmd { cmd: Cmd::WriteModels {}, reply, .. } => self.cmd_write_models(reply),
             // (a sleeping board's daemon takes a moment to come up)
             Ev::Cmd { cmd: Cmd::BoardOpen { dir, window }, reply, .. } => self.cmd_board_open(dir, window, reply),
             Ev::Boards(list) => self.on_boards(list),

@@ -12,6 +12,11 @@
 // has Gemini write the other languages in one go. The board is the page server's; for a site with
 // none on this machine the bar asks once which board collects for it.
 //
+// The bar's write menu has a model on this machine (ollama, src/write.rs) write a text anew: the one
+// being edited (rephrase, shorter, fix, titles, pitch, or what the person says), put in place as if
+// typed, so ⏎ keeps it as any change; or the page's search title and description, which go onto
+// the card (the agent finds where they come from; Gemini writes the other languages as for any text).
+//
 // On dev hosts (localhost, 127.0.0.1, *.localhost) and local files this script is there from the
 // start, asleep: a page that reloads while editing (a server that reloads after each save) comes
 // back editing, with what can still be taken back.
@@ -66,11 +71,35 @@
     .ib:disabled { opacity: .35; cursor: default; }
     kbd { font: inherit; opacity: .7; font-size: 10px; margin-left: 3px; }
     [hidden] { display: none !important; }
+    .bar { display: flex; flex-direction: column; gap: 6px; }
+    .bar.up { flex-direction: column-reverse; }
+    .wr.on { color: ${ACCENT}; }
+    .wp { width: min(680px, calc(100vw - 20px)); align-self: center; }
+    .wpi { position: relative; display: grid; gap: 7px; padding: 9px 12px 10px; max-height: min(58vh, 520px); }
+    .wrow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+    .wacts { display: flex; flex-wrap: wrap; gap: 6px; }
+    .wrow select { font: inherit; background: #04060a; color: #c6d2e4; border: 1px solid #2a3a50; border-radius: 2px; padding: 1px 5px; max-width: 240px; }
+    .whow { flex: 1 1 200px; font: inherit; background: #04060a; color: #eaf2ff; border: 1px solid #2a3a50; border-radius: 2px; padding: 3px 8px; outline: none; }
+    .whow:focus { border-color: ${ACCENT}; }
+    .whow::placeholder { color: #566782; }
+    .wst { color: #8496b0; } .wst.err { color: #ff5c7a; } .wst b { color: #c6d2e4; font-weight: 600; }
+    .wout { display: grid; gap: 5px; overflow: auto; min-height: 0; }
+    .wo { display: flex; align-items: flex-start; gap: 8px; border: 1px solid #1b2634; border-radius: 2px; padding: 5px 7px; background: #04060a; }
+    .wo .wt { flex: 1 1 auto; color: #eaf2ff; white-space: pre-wrap; font: 13px/1.45 ui-sans-serif, system-ui, sans-serif; }
+    .wo .wt small { color: #566782; font: 11px/1.4 weft-mono, "JetBrains Mono", ui-monospace, monospace; }
+    .wo .wt small.over { color: #ffb454; }
+    .wo .wb { display: flex; flex-direction: column; gap: 4px; flex: none; }
   </style>
   <div class="ui">
     <div class="hov"></div><div class="cur"></div>
-    <div class="bar"><div class="in"><div class="row">
+    <div class="bar"><div class="wp" hidden><div class="in"><div class="wpi">
+        <div class="wrow"><select class="wm" title="the model on this machine that writes (ollama)"><option value="">asking ollama…</option></select><span class="wacts"></span></div>
+        <div class="wrow"><input class="whow" type="text" spellcheck="false" placeholder="or say what to do with the text… ⏎"></div>
+        <div class="wst"></div>
+        <div class="wout"></div>
+      </div></div></div><div class="in"><div class="row">
       <span class="logo">◇ weft edit</span><span class="msg"></span>
+      <button class="ib wr" title="write it anew with a model on this machine: the text you edit, or the page's search title and description">✎ write</button>
       <button class="ib undo" title="take the last change back (ctrl+z)">↶</button>
       <button class="go done" hidden title="the text changes on the card go: its agent changes them in the code, Gemini writes the other languages (ctrl+enter)"></button>
       <button class="ib x" title="stop editing (esc)">✕</button>
@@ -78,6 +107,7 @@
   </div>`;
   const $ = s => root.querySelector(s);
   const hovEl = $('.hov'), curEl = $('.cur'), bar = $('.bar'), msg = $('.msg'), undoBtn = $('.undo'), doneBtn = $('.done');
+  const wrBtn = $('.wr'), wp = $('.wp'), wm = $('.wm'), wacts = $('.wacts'), whow = $('.whow'), wst = $('.wst'), wout = $('.wout');
 
   // ------------------------------------------------------------------ state
   let on = false;
@@ -279,6 +309,7 @@
       : '<b>⏎</b> saves it · <b>esc</b> drops it', true);
     paint();
     redraw();
+    wSync();
   }
   // the element as it was before editing (its attributes; the text stays as typed)
   function leave(c) {
@@ -287,6 +318,7 @@
     if (document.activeElement === c.el) c.el.blur();
     paint();
     redraw();
+    wSync();
   }
   // esc: what was typed into this element is dropped
   function revert() {
@@ -418,6 +450,121 @@
     keep();
   }
 
+  // ------------------------------------------------------------------ writing with a model on this machine
+  const W_TEXT = [['rephrase', 'rephrase'], ['shorter', 'shorter'], ['fix', 'fix'], ['titles', 'titles'], ['pitch', 'pitch']];
+  let wJob = 0, wTick = 0, wModels = false;
+  const wOpen = () => !wp.hidden;
+  function wToggle(open) {
+    wp.hidden = !open;
+    wrBtn.classList.toggle('on', open);
+    if (open) { wSync(); if (!wModels) wLoadModels(); }
+    redraw();
+  }
+  async function wLoadModels() {
+    const r = await weft({ op: 'write_models' });
+    const want = await store.get('w:model');
+    if (!r || !r.ok || !(r.models || []).length) {
+      wm.innerHTML = `<option value="">${r && r.ok ? 'ollama has no models' : 'ollama is not running'}</option>`;
+      wm.disabled = true;
+      wSay('err', r && r.offline ? 'weft is not connected: run <code>weft extension</code> once' : esc((r && r.error) || (r && r.ok ? 'pull one first: ollama pull qwen4:35b-a3b' : 'weft did not answer')));
+      return;
+    }
+    wModels = true;
+    const loaded = new Set(r.loaded || []);
+    wm.disabled = false;
+    wm.innerHTML = r.models.map(m => `<option value="${esc(m.name)}"${m.name === want ? ' selected' : ''}>${esc(m.name)}${loaded.has(m.name) ? ' · in memory' : ''}</option>`).join('');
+    if (!r.models.some(m => m.name === want)) wm.value = r.models[0].name;
+    if (wst.classList.contains('err')) wSay('', '');
+  }
+  wm.addEventListener('change', () => store.set('w:model', wm.value));
+  // what can be asked now: the text being edited, and the page's search snippet
+  function wSync() {
+    if (!wOpen()) return;
+    const t = cur ? squash(cur.el.innerText || cur.el.textContent) : '';
+    wacts.innerHTML = W_TEXT.map(([k, l]) => `<button data-w="${k}"${cur ? '' : ' disabled'} title="${cur ? `${l}: “${esc(cut(t, 80))}”` : 'click a text of the page first'}">${l}</button>`).join('')
+      + '<button data-w="seo" title="a search title (60) and description (155) for this page: what you use goes onto the card">seo of this page</button>';
+    whow.disabled = !cur;
+    whow.placeholder = cur ? 'or say what to do with the text… ⏎' : 'click a text of the page to write it anew';
+  }
+  const wSay = (kind, html) => { wst.className = 'wst' + (kind ? ' ' + kind : ''); wst.innerHTML = html; };
+  const metaDesc = () => { const m = document.querySelector('meta[name="description"]'); return m ? (m.getAttribute('content') || '') : ''; };
+  // what the page says, for the search snippet (its main part, the bar left out)
+  const pageText = () => cut(squash((document.querySelector('main') || document.body).innerText || ''), 6000);
+  async function wRun(action, how = '') {
+    const page = action === 'seo';
+    if (!page && !cur) { wSay('err', 'click a text of the page first'); return; }
+    if (!wm.value) { wLoadModels(); return; }
+    const text = page ? pageText() : squash(cur.el.innerText || cur.el.textContent);
+    const h1 = squash((document.querySelector('h1') || {}).innerText || '');
+    const context = page
+      ? `The web page ${location.href}, titled "${document.title}". Its search description now: "${metaDesc()}".`
+      : `A ${cur.el.localName} on the web page "${document.title}" (${location.href})${h1 && h1 !== text ? `, whose main heading is "${cut(h1, 120)}"` : ''}. What is written goes in its place on the page.`;
+    const job = ++wJob, t0 = Date.now(), model = wm.value, short = model.split(':')[0];
+    const label = action === 'custom' ? 'your instruction' : page ? 'seo' : action;
+    wout.innerHTML = '';
+    clearInterval(wTick);
+    const tick = () => wSay('', `<b>${esc(short)}</b> · ${esc(label)} · writing… ${Math.round((Date.now() - t0) / 1000)} s (the first time it reads the model into memory: a minute or two)`);
+    tick(); wTick = setInterval(tick, 1000);
+    const r = await weft({ op: 'write', model, action, text, how, context });
+    if (job !== wJob) return;
+    clearInterval(wTick);
+    if (!r || !r.ok) { wSay('err', esc((r && r.error) || 'weft did not answer')); return; }
+    const s = r.stats || {}, tps = s.eval_count && s.eval_duration ? ` · ${(s.eval_count / (s.eval_duration / 1e9)).toFixed(1)} tok/s` : '';
+    wSay('', `<b>${esc(short)}</b> · ${esc(label)} · ${Math.round((Date.now() - t0) / 1000)} s${tps}`);
+    wShow(action, r.text || '');
+  }
+  // the answer as options: each title a line, each snippet a title and a description, else the whole text
+  let wOpts = [];
+  function wShow(action, text) {
+    if (action === 'titles') wOpts = text.split('\n').map(l => l.replace(/^\s*([-*•]|\d+[.)])\s*/, '').replace(/^["“„]|["”“]$/g, '').trim()).filter(Boolean).slice(0, 8).map(t => ({ t }));
+    else if (action === 'seo') {
+      wOpts = [];
+      const re = /Title:\s*(.+?)\s*\n+\s*Description:\s*(.+)/gi;
+      for (let m; (m = re.exec(text));) wOpts.push({ title: m[1].trim(), desc: m[2].trim() });
+      if (!wOpts.length) wOpts = [{ t: text }];
+    } else wOpts = [{ t: text }];
+    const len = (n, max) => `<small class="${n > max ? 'over' : ''}">${n}</small>`;
+    wout.innerHTML = wOpts.map((o, i) => o.title != null
+      ? `<div class="wo"><span class="wt">${esc(o.title)} ${len(o.title.length, 60)}\n${esc(o.desc)} ${len(o.desc.length, 155)}</span>`
+        + `<span class="wb"><button data-st="${i}" title="onto the card: the page's title in search results">title → card</button><button data-sd="${i}" title="onto the card: the page's search description">description → card</button></span></div>`
+      : `<div class="wo"><span class="wt">${esc(o.t)}</span><span class="wb"><button class="go" data-use="${i}" ${cur ? '' : 'disabled'} title="in place of the text you edit (⏎ then keeps it)">use</button><button data-copy="${i}">copy</button></span></div>`).join('');
+  }
+  // an option in place of the text being edited, as if typed: ⏎ keeps it like any change
+  function wUse(t) {
+    if (!cur) { wSay('err', 'click the text it is for first'); return; }
+    const el = cur.el;
+    el.focus({ preventScroll: true });
+    const r = document.createRange();
+    r.selectNodeContents(el);
+    const sel = getSelection();
+    sel.removeAllRanges();
+    sel.addRange(r);
+    document.execCommand('insertText', false, t.replace(/\s*\n\s*/g, ' '));
+    say('', '<b>⏎</b> keeps it · <b>esc</b> drops it', true);
+  }
+  // the page's search title or description onto the card: where it comes from is the agent's to find
+  function wSeo(o, title) {
+    const before = title ? document.title : metaDesc();
+    const el = (title ? document.querySelector('title') : document.querySelector('meta[name="description"]')) || document.head || document.documentElement;
+    const item = { el, before, after: title ? o.title : o.desc, lang: document.documentElement.lang || '', nodes: [],
+      info: { label: title ? 'the page title in search results (<title>)' : 'the page\'s search description (<meta name="description">)',
+        selector: title ? 'head > title' : 'head > meta[name="description"]', comp: null } };
+    queue = queue.then(() => collect(item, title ? 'the search title' : 'the search description'));
+  }
+  wrBtn.addEventListener('click', () => wToggle(!wOpen()));
+  wacts.addEventListener('click', e => { const b = e.target.closest('button[data-w]'); if (b) wRun(b.dataset.w); });
+  whow.addEventListener('keydown', e => {
+    if (e.key === 'Enter' && !e.isComposing && whow.value.trim()) { e.preventDefault(); wRun('custom', whow.value.trim()); }
+    else if (e.key === 'Escape') { e.preventDefault(); whow.blur(); if (cur) cur.el.focus({ preventScroll: true }); }
+  });
+  wout.addEventListener('click', e => {
+    const b = e.target.closest('button'); if (!b) return;
+    const o = wOpts[+(b.dataset.use ?? b.dataset.copy ?? b.dataset.st ?? b.dataset.sd)]; if (!o) return;
+    if (b.dataset.use != null) wUse(o.t);
+    else if (b.dataset.copy != null) navigator.clipboard.writeText(o.t).then(() => wSay('', 'copied'), () => wSay('err', 'the page does not allow copying'));
+    else wSeo(o, b.dataset.st != null);
+  });
+
   // ------------------------------------------------------------------ taking back, handing over
   async function undo() {
     await commit();
@@ -530,6 +677,8 @@
   }
   function onKey(e) {
     if (!on || e.isComposing || (e.target && e.target.localName === 'weft-mark') || marking()) return;
+    // (typed into a field of the bar: the field's, not the edit mode's)
+    if (e.target === host && root.activeElement && /^(input|select|textarea)$/.test(root.activeElement.localName)) return;
     if (inCur(e.target)) {
       // typing is for the text, not for the page's shortcuts
       e.stopPropagation();

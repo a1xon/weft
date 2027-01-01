@@ -100,7 +100,54 @@ impl Engine {
             && !writing
             && (finish == Finish::Exit || (!has_cur && (finished || !armed || next == Status::Idle)))
         {
-            self.pump(id);
+            // its model is busy with another card's prompt: it goes after that one (`AgentCfg.serial`)
+            let ahead = self.serial_ahead(id, &agent);
+            self.hold_serial(id, ahead.as_ref().map(|(name, _)| name.clone()), now);
+            if ahead.is_none() {
+                self.pump(id);
+            }
+            return;
+        }
+        self.hold_serial(id, None, now);
+    }
+
+    /// The card that `id` waits for before what it has queued may go: one of the agents that share
+    /// its `serial` (one model on this machine, see `AgentCfg::serial`) is in a turn, or has waited
+    /// longer to start one. `(its name, its id)`.
+    fn serial_ahead(&self, id: &str, agent: &str) -> Option<(String, String)> {
+        let serial = self.cfg.agents.get(agent).map(|a| a.serial.trim()).filter(|s| !s.is_empty())?;
+        let since = self.rt.get(id).and_then(|r| r.serial_since);
+        let mut longest: Option<(Instant, &Node)> = None;
+        for n in &self.flow.nodes {
+            if n.id == id || self.cfg.agents.get(&n.agent).is_none_or(|a| a.serial.trim() != serial) {
+                continue;
+            }
+            let Some(r) = self.rt.get(&n.id).filter(|r| r.alive) else { continue };
+            // a prompt on its way in, or the marker of a turn on its screen: the model works for it
+            if r.turn || r.typing.is_some() {
+                return Some((n.name.clone(), n.id.clone()));
+            }
+            // it waits too, and since longer: a card that waits goes before one that did not
+            if let Some(s) = r.serial_since.filter(|s| since.is_none_or(|m| *s < m)) {
+                if longest.is_none_or(|(l, _)| s < l) {
+                    longest = Some((s, n));
+                }
+            }
+        }
+        longest.map(|(_, n)| (n.name.clone(), n.id.clone()))
+    }
+
+    /// Note on the card that what it has queued waits for `ahead` (None: it waits for no one).
+    fn hold_serial(&mut self, id: &str, ahead: Option<String>, now: Instant) {
+        let Some(rt) = self.rt.get_mut(id) else { return };
+        if ahead.is_some() {
+            rt.serial_since.get_or_insert(now);
+        } else {
+            rt.serial_since = None;
+        }
+        if rt.held_serial != ahead {
+            rt.held_serial = ahead;
+            rt.ui = true;
         }
     }
 

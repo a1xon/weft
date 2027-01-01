@@ -287,6 +287,19 @@ pub enum Cmd {
     TermLinks {
         id: String,
     },
+    /// Write with a model on this machine (write.rs, writing.rs): the answer streams to the page
+    /// that asked, as `{"t": "write", "job", ...}`.
+    Write {
+        job: String,
+        #[serde(flatten)]
+        ask: crate::write::Ask,
+    },
+    WriteStop {
+        job: String,
+    },
+    /// The models ollama has, those in memory, and the local cards at work (answered by itself:
+    /// see `Engine::handle`).
+    WriteModels {},
     /// Open a file or folder a link in a terminal points at, with the desktop's program for it.
     OpenLink {
         path: String,
@@ -540,6 +553,9 @@ impl Cmd {
                 | Cmd::DirtDiff { .. }
                 | Cmd::Tell { .. }
                 | Cmd::Done { .. }
+                | Cmd::Write { .. }
+                | Cmd::WriteStop { .. }
+                | Cmd::WriteModels {}
         )
     }
 }
@@ -578,7 +594,7 @@ impl Engine {
             Cmd::Models { agent, force } => self.cmd_models(agent, force),
             Cmd::Usage { agent, again } => self.cmd_usage(agent, again),
             // (these answer when their job is done: `Engine::handle` gives them the caller's reply)
-            Cmd::Log { .. } | Cmd::CpDiff { .. } | Cmd::DirtDiff { .. } | Cmd::TermLinks { .. } | Cmd::BoardOpen { .. } | Cmd::CardMove { .. } => {
+            Cmd::Log { .. } | Cmd::CpDiff { .. } | Cmd::DirtDiff { .. } | Cmd::TermLinks { .. } | Cmd::BoardOpen { .. } | Cmd::CardMove { .. } | Cmd::WriteModels {} => {
                 json!({"ok": false, "error": "it answers by itself"})
             }
             Cmd::CardTake { pack, wins, from, board } => self.cmd_card_take(pack, wins, from, board),
@@ -615,6 +631,8 @@ impl Engine {
             Cmd::Skip { id } => self.cmd_skip(id),
             Cmd::Watch { id } => self.cmd_watch(client, id),
             Cmd::OpenLink { path } => self.cmd_open_link(path),
+            Cmd::Write { job, ask } => self.cmd_write(client, job, ask),
+            Cmd::WriteStop { job } => self.cmd_write_stop(job),
             Cmd::Scroll { id, offset } => self.cmd_scroll(client, id, offset),
             Cmd::Wheel { id, n, row, col } => self.cmd_wheel(client, id, n, row, col),
             Cmd::Preview { id } => self.cmd_preview(id),

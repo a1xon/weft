@@ -13,6 +13,8 @@ export XDG_CONFIG_HOME="$SB/cfg" XDG_STATE_HOME="$SB/state" WEFT_SOCKET=weft-ui 
 export GIT_AUTHOR_NAME=weft GIT_AUTHOR_EMAIL=ui@weft.test GIT_COMMITTER_NAME=weft GIT_COMMITTER_EMAIL=ui@weft.test
 mkdir -p "$SB/cfg/weft" "$SB/state"
 export WEFT_UI_BIN="$BIN"
+# the scratchpad's model on this machine is a fake ollama that editor.cjs serves (never the real one)
+export OLLAMA_HOST=127.0.0.1:11999
 # the agents are simulated; their model lists come from a harmless printf instead of the real CLIs,
 # and their plan usage from files a test writes (each ask is logged: usage.cjs counts them)
 write_cfg() {
