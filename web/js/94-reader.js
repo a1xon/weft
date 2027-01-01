@@ -281,20 +281,35 @@ function cliLine(l) {
   const bullet = rest.match(/^([-*+•]|\d{1,3}[.)])\s+/), mark = bullet ? bullet[0].length : 0;
   return h('div', { class: 'cl', style: `padding-left:${ind + mark}ch;text-indent:-${mark}ch` }, inlineMd(rest));
 }
-/* **bold**, `code` and links; everything else stays as written */
+/* **bold**, `code`, links and [labelled](links); everything else stays as written */
 function inlineMd(s) {
-  const out = [], re = /(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(https?:\/\/[^\s<>()\[\]`]+[^\s<>()\[\]`.,;:!?'"])/g;
+  const out = [], re = /(?<![\w\])])!?\[([^\[\]\n]+)\]\((<[^>\n]+>|(?:[^()\s]|\([^()\s]*\))+)\)|(`[^`\n]+`)|(\*\*[^*\n]+\*\*)|(https?:\/\/[^\s<>()\[\]`]+[^\s<>()\[\]`.,;:!?'"])/g;
   let at = 0, m;
   while ((m = re.exec(s))) {
     if (m.index > at) out.push(s.slice(at, m.index));
-    if (m[1]) out.push(h('span', { class: 'ic' }, m[1].slice(1, -1)));
-    else if (m[2]) out.push(h('b', {}, m[2].slice(2, -2)));
-    else out.push(h('a', { href: m[3], target: '_blank', rel: 'noopener' }, m[3]));
+    if (m[1]) out.push(mdLink(m[1], m[2].replace(/^<|>$/g, '')) || m[0]);
+    else if (m[3]) out.push(h('span', { class: 'ic' }, m[3].slice(1, -1)));
+    else if (m[4]) out.push(h('b', {}, inlineMd(m[4].slice(2, -2))));
+    else out.push(h('a', { href: m[5], target: '_blank', rel: 'noopener' }, m[5]));
     at = re.lastIndex;
   }
   if (at < s.length) out.push(s.slice(at));
   return out;
 }
+/* [label](target): a web address, or a file here, which opens with its program (see openFileLink); null = no link */
+function mdLink(label, to) {
+  const tx = label.replace(/[`*]/g, '').trim() || to;
+  if (/^(https?|mailto):/i.test(to)) return h('a', { href: to, target: '_blank', rel: 'noopener', title: to }, tx);
+  if (/^file:\/\//i.test(to) || (!/^[a-z][\w+.-]*:(?!\d)/i.test(to) && !to.startsWith('#') && /[/.]/.test(to)))
+    return h('a', { href: '#', 'data-file': to, title: 'open with its program: ' + to.replace(/^file:\/\//i, '') }, tx);
+  return null;
+}
+document.addEventListener('click', e => {
+  const a = e.target.closest && e.target.closest('a[data-file]'); if (!a) return;
+  e.preventDefault(); e.stopPropagation();
+  const card = a.closest('.nw');
+  openFileLink(a.dataset.file, card ? card.dataset.id : RD.id);
+}, true);
 function mdTable(rows) {
   const cells = r => r.trim().replace(/^\|/, '').replace(/(^|[^\\])\|\s*$/, '$1').split(/(?<!\\)\|/).map(c => c.trim().replace(/\\\|/g, '|'));
   const align = cells(rows[1]).map(c => c.endsWith(':') ? (c.startsWith(':') ? 'center' : 'right') : 'left');

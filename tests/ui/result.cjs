@@ -72,6 +72,8 @@ const REPORT = [
   ok(await card('n2').locator('.ans').isVisible() && await card('n2').locator('.live').isHidden() && !(await card('n2').locator('.ans').getAttribute('class')).includes('tail'), 'the card shows it from its start, not the terminal');
   // a result read off a screen where no message of the agent begins (not Claude Code's markers): its end
   // counts, and while the terminal is there the card shows that
+  // (the daemon sends the card once more when the step's snapshot is closed: that would undo what is set here)
+  await waitFor(async () => !((await rt('n2')).cps || []).some(c => c.open), 5000);
   await p.evaluate(() => { const r = S.rt.get('n2'); S.rt.set('n2', { ...r, out_read: true }); S.lens.delete('n2'); renderNode('n2'); });
   ok(await card('n2').locator('.live').isVisible() && await card('n2').locator('.ans').isHidden(), 'and while its terminal is there, the card shows that');
   await card('n2').locator('.lt', { hasText: 'result' }).click();
@@ -99,7 +101,20 @@ const REPORT = [
   await link.evaluate(a => a.addEventListener('click', e => e.preventDefault()));
   await link.click(); await sleep(300);
   ok(await p.locator('#reader').isHidden(), 'and a click on it does not open the reader');
-  await card('n2').locator('.ans').click({ position: { x: 20, y: 40 } }); await sleep(300);
+  // a labelled link, as agents write them in the text their session logs keep
+  await p.evaluate(() => {
+    const r = S.rt.get('n2');
+    S.rt.set('n2', { ...r, out_read: false, out: 'See [the `pull` request](https://example.com/wiki/A_(b)), **[STOP](file:///x/a%20b/STOP)**, [main](src/main.rs:12).\nNot `[a](b.md)`, nor rows[i](x.y), nor [other](vscode://file/x).' });
+    renderNode('n2'); window.asked = []; const was = req; window.req = (op, a) => op === 'open_link' ? (window.asked.push(a), Promise.resolve({ ok: true, path: a.path })) : was(op, a);
+  });
+  const said = (await card('n2').locator('.ans').innerText()).replace(/\s+/g, ' ').trim();
+  ok(said === 'See the pull request, STOP, main. Not [a](b.md), nor rows[i](x.y), nor [other](vscode://file/x).', 'a labelled link shows its label, and nothing else becomes one (' + said + ')');
+  ok(await card('n2').locator('.ans a').first().getAttribute('href') === 'https://example.com/wiki/A_(b)', 'a web address keeps its brackets');
+  await card('n2').locator('.ans b a', { hasText: 'STOP' }).click(); await card('n2').locator('.ans a', { hasText: 'main' }).click(); await sleep(200);
+  const asked = await p.evaluate(() => JSON.stringify(window.asked));
+  ok(asked === JSON.stringify([{ path: 'file:///x/a%20b/STOP', id: 'n2' }, { path: 'src/main.rs:12', id: 'n2' }]), 'a file is opened by its program, from the folder of the card (' + asked + ')');
+  ok(await p.locator('#reader').isHidden(), 'without opening the reader');
+  await card('n2').locator('.ans').click({ position: { x: 20, y: 60 } }); await sleep(300);
   ok(await p.locator('#reader').isVisible(), 'a click elsewhere on the result still does');
 
   ok(errs.length === 0, 'no page errors' + (errs.length ? ': ' + errs.join(' | ') : ''));

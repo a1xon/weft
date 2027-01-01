@@ -993,6 +993,7 @@ fn agents_run_in_yolo_mode_unless_switched_off() {
         resume_hint: String::new(),
         exit_keys: vec![],
         serial: String::new(),
+        session_log: String::new(),
     };
     assert_eq!(agent_command(&aider, &n, true), "aider --yes");
     // environment assignments in front keep working: no `command` prefix, the flag still goes on
@@ -3199,6 +3200,84 @@ fn a_result_read_off_the_screen_is_the_last_message_and_a_view_scrolled_up_adds_
     e.step_done("a", true, None, How::Quiet);
     assert_eq!(e.rt["a"].output.as_deref(), Some("All strings are checked.\n- de: 12 fixed\n- ko: 3 fixed"));
     assert!(!e.rt["a"].out_read, "its last message reads from its start, like a report");
+}
+
+#[test]
+fn a_result_comes_from_the_log_of_the_session_and_old_ones_read_off_a_screen_are_put_right() {
+    let d = std::env::temp_dir().join(format!("weft-log-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&d);
+    std::fs::create_dir_all(&d).unwrap();
+    // ttVideoAnalyze n52 (2026-12-22): the view stood scrolled up, and the card's result was a summary of
+    // the model's thoughts with a label of Claude Code's drawn through the row below it
+    let report = "**CLAUDE.md** went from 164 KB to 21 KB.\n\n- It now has a check that stops it growing back.\n- Nothing is committed yet.";
+    let now = chrono_like(now_ms());
+    let line = |kind: &str, stop: &str, text: &str| {
+        json!({"type": kind, "timestamp": now, "message": {"id": "m", "model": "x", "stop_reason": stop, "content": [{"type": "text", "text": text}]}}).to_string()
+    };
+    let log = [line("user", "", "shrink the rules file"), line("assistant", "end_turn", &format!("{report}\n\nSTATUS: DONE"))].join("\n");
+    std::fs::write(d.join("s-1.jsonl"), log + "\n").unwrap();
+    let ready = |e: &mut Engine| {
+        alive_agent(e, "a", "agent");
+        e.flow.nodes[0].agent = "claude".into();
+        e.cfg.agents.get_mut("claude").unwrap().session_log = format!("{}/{{}}.jsonl", d.display());
+        let r = e.rt.get_mut("a").unwrap();
+        r.session = Some("s-1".into());
+        r.armed = true;
+        r.painted = true;
+    };
+    let junk = ["\x1b[97m\u{25cf}\x1b[39m The guard is working: its rules file stayed around 110 KB.".to_string(), "  \u{b7} summary".into(),
+                "  The file claims the website flies curve 4 new messages (ctrl+end) \u{2193} n 2".into()];
+    let mut e = engine();
+    ready(&mut e);
+    e.rt.get_mut("a").unwrap().cur = Some(Step { rule: true, at: now_ms(), ..Step::new("shrink the rules file".into(), vec![]) });
+    show(&mut e, "a", &junk);
+    e.step_done("a", true, None, How::Quiet);
+    let r = &e.rt["a"];
+    assert_eq!(r.output.as_deref(), Some(report), "the agent's words, as it wrote them");
+    assert!(!r.out_read && r.out_sure, "and the card shows them from their start");
+
+    // a card that has such a result from an older weft gets the agent's words when the board starts
+    let old = "The file claims the website flies curve 4 new messages (ctrl+end) \u{2193} n 2";
+    let mut e = engine();
+    ready(&mut e);
+    let r = e.rt.get_mut("a").unwrap();
+    r.finished = true;
+    r.output = Some(old.into());
+    r.out_read = true;
+    r.steps.push(StepRec { prompt: "shrink the rules file".into(), text: old.into(), ok: true });
+    let found = said::answer_to(&format!("{}/{{}}.jsonl", d.display()), "s-1", "shrink the rules file", &[]);
+    e.on_reread("a".into(), "another result by now".into(), said::Found::Nothing);
+    assert!(!e.rt["a"].out_sure, "what was looked up for a result that is gone changes nothing");
+    e.on_reread("a".into(), old.into(), found);
+    let r = &e.rt["a"];
+    assert!(r.output.as_deref() == Some(report) && r.steps[0].text == report && !r.out_read && r.out_sure);
+    let _ = std::fs::remove_dir_all(&d);
+}
+
+/// A moment as the logs write it.
+fn chrono_like(ms: u64) -> String {
+    let (s, day) = (ms / 1000 % 86_400, ms as i64 / 86_400_000);
+    let (mut y, mut left) = (1970, day);
+    let days = |y: i64| if y % 4 == 0 && (y % 100 != 0 || y % 400 == 0) { 366 } else { 365 };
+    while left >= days(y) {
+        left -= days(y);
+        y += 1;
+    }
+    let m = (1..=12).rev().find(|m| limits::days_from_civil(y, *m, 1) <= day).unwrap();
+    let d = day - limits::days_from_civil(y, m, 1) + 1;
+    format!("{y}-{m:02}-{d:02}T{:02}:{:02}:{:02}.000Z", s / 3600, s / 60 % 60, s % 60)
+}
+
+#[test]
+fn nothing_is_typed_into_a_dialog_that_came_up_while_a_prompt_went_in() {
+    // Codex 0.179 drew its "Update now" menu after the paste, and the Enter that follows a paste chose it
+    for t in [Typed::Enter, Typed::Paste, Typed::GaveUp] {
+        assert!(matches!(t.unless(true), Typed::Wait));
+    }
+    assert!(matches!(Typed::Taken.unless(true), Typed::Taken), "a prompt that was taken is, whatever came up since");
+    assert!(matches!(Typed::Enter.unless(false), Typed::Enter));
+    let menu = "\u{2728} Update available! 0.179.0 -> 0.180.0\n\n\u{203a} 1. Update now\n  2. Skip\n  3. Skip until next version\n\n  enter continue \u{b7} esc skip";
+    assert!(term::dialog_on(menu, &Config::default().agents["codex"].attention));
 }
 
 #[test]

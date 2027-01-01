@@ -525,7 +525,8 @@ pub struct AgentCfg {
     #[serde(default)]
     pub hints: Vec<String>,
     /// The end of the row a CLI puts over its input box while its own view of the transcript stands
-    /// scrolled up (Claude Code: "Jump to bottom (ctrl+End) ↓", "1 new message (ctrl+End) ↓"), and
+    /// scrolled up (Claude Code: "Jump to bottom (ctrl+End) ↓", "1 new message (ctrl+End) ↓"; in any case,
+    /// 2.1.358 writes "(ctrl+end)"), and
     /// the key that brings that view down. What the agent wrote last is out of sight then.
     #[serde(default)]
     pub scrolled: Vec<String>,
@@ -584,6 +585,12 @@ pub struct AgentCfg {
     /// for every request. Empty = the card goes whenever it can.
     #[serde(default)]
     pub serial: String,
+    /// Where the CLI keeps the log of a session (`{}` = its id, `*` = anything within one name, `~/` = home,
+    /// `${NAME:-~/.x}` = a folder a variable can move): `~/.claude/projects/*/{}.jsonl`. The result of a
+    /// step whose agent handed none in is its last message in there (see engine/said.rs). Empty = it is
+    /// read off the screen.
+    #[serde(default)]
+    pub session_log: String,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -777,6 +784,7 @@ fn default_agents() -> BTreeMap<String, AgentCfg> {
         session_arg: "--session-id {}".into(),
         resume_arg: "--resume {}".into(),
         fork_arg: "--resume {} --fork-session".into(),
+        session_log: "${CLAUDE_CONFIG_DIR:-~/.claude}/projects/*/{}.jsonl".into(),
         ..AgentCfg::default()
     };
     m.insert("claude".into(), claude.clone());
@@ -874,6 +882,7 @@ fn default_agents() -> BTreeMap<String, AgentCfg> {
             fork_arg: "fork {}".into(),
             resume_hint: "codex resume ".into(),
             exit_keys: strings(&["C-c"]),
+            session_log: "${CODEX_HOME:-~/.codex}/sessions/*/*/*/rollout-*{}.jsonl".into(),
             ..AgentCfg::default()
         },
     );
@@ -892,8 +901,10 @@ fn default_agents() -> BTreeMap<String, AgentCfg> {
             efforts: strings(&["low", "medium", "high"]),
             effort_models: vec![String::new()],
             yolo_arg: "--dangerously-skip-permissions".into(),
-            // its wording is not known for sure: the usual quota messages of Google's models
-            limits: strings(&["usage limit reached", "exhausted your", "quota exceeded", "you've hit your"]),
+            // "⚠ You've reached your Google AI Pro · Trial quota limit. Resets Jan 5 at 10:01 AM." (2027-01-01:
+            // it was a card's result), then a menu ("Not now / Wait until quota resets Jan 5 at 10:01 AM");
+            // the others are the usual quota messages of Google's models
+            limits: strings(&["quota limit. resets", "wait until quota resets", "usage limit reached", "exhausted your", "quota exceeded", "you've hit your"]),
             // the reasoning level is in the model's name (an --effort beside it drops the model)
             title_cmd: r#"agy -p "$WEFT_TITLE_REQ" --model gemini-3.8-flash-low"#.into(),
             asks_cmd: r#"agy -p "$WEFT_ASKS_REQ" --model gemini-3.8-flash-medium"#.into(),
@@ -903,6 +914,7 @@ fn default_agents() -> BTreeMap<String, AgentCfg> {
             resume_arg: "--conversation {}".into(),
             resume_hint: "--conversation=".into(),
             exit_keys: strings(&["C-c", "C-c"]),
+            session_log: "~/.gemini/antigravity-cli/brain/{}/.system_generated/logs/transcript_full.jsonl".into(),
             ..AgentCfg::default()
         },
     );

@@ -18,6 +18,8 @@
 
 /// The first word of everything weft says on its own.
 pub const TAG: &str = "[weft]";
+/// How each request begins that weft makes of an agent after its work (a commit, a screenshot, a fix).
+pub const REQUEST: &str = "[weft] Request:";
 
 /// Reporting with commands instead of the status line: exact text, no label to parse, but it needs
 /// a shell the agent may run `weft` in. A library addendum (`{{weft}}` is the path of this binary,

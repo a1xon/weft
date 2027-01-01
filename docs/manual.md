@@ -74,7 +74,7 @@ Every card is one agent (one tmux window). What you can do, without a menu:
 | select text in an open terminal | it lands in the **scratchpad** beside the terminal, tidied (the terminal's line breaks, frames and markers taken out), and a ring opens at the pointer with what can be done with it; a press beside the ring closes it. A word picked by a double click does neither. See [Writing with a model on this machine](#writing-with-a-model-on-this-machine) |
 | click a link in an open terminal | opens it: a web address in the browser, a file or folder with the desktop's program for it. Codex shows a markdown link by its label alone (underlined, the address left out); weft reads where each label goes from the session log the running Codex keeps open, so *Release ZIP* opens `data/releases/….zip` (relative to the folder the session works in). Web addresses written out in the text are links too |
 | `Ctrl+Z` in an open terminal | Claude Code takes back what you typed (its `Ctrl+_`); no agent's program gets the key itself, which would suspend it with no shell to bring it back. A command card's shell does |
-| *result* / *live* in a card's corner | what the card shows: its terminal (*live*) while it works, its **result** once it is done, small and laid out as the reader lays it out. A report (`weft done`) is shown from its start, and so is the agent's last message when weft read it off the screen; any other result weft only read off the screen is shown from its end, and as *live* while its terminal is still there. A resting agent has no terminal, so its card has no switch |
+| *result* / *live* in a card's corner | what the card shows: its terminal (*live*) while it works, its **result** once it is done, small and laid out as the reader lays it out. A report (`weft done`) is shown from its start, and so is the agent's last message, which weft takes word for word from the log of its session; where there is no such log it is read off the screen, and a result in which no message of the agent begins is shown from its end, and as *live* while its terminal is still there. A resting agent has no terminal, so its card has no switch. A link in a result opens: a web address in the browser, a file the agent named (`[notes](docs/a.md)`) with the desktop's program for it, from the card's folder |
 | click a card's answer, or `R` | the whole **result**, full size and laid out as the agent's terminal showed it: indents and tables kept (a markdown table from `weft done` is drawn as a table), long lines wrapped under their own indent; `+`/`-` text size, `Esc` back. `weft result <node>` prints the same text in your terminal. The prompt bar stays over it, aimed at that card: start typing (or `Enter`) to answer, `Esc` in the bar goes back to reading and keeps the text. A report that still asks you something ([below](#done-but-still-asking)) has a violet line beside each question and quick answers (`yes`/`no` or the options it gave, *do it*, *you decide*, *skip*, *answer…* to write your own) that put `> question` + answer into the bar; nothing is sent before `ctrl+enter`, *skip all* lets it go on as it is, and the reader then shows the next answer when it is in |
 | click a step in a card's *steps* bar | what that step changed, as a diff; **undo this step** or **rewind to before it** puts its files back (below) |
 | marquee or shift-click, then `G` | gather several results into one agent |
@@ -877,25 +877,34 @@ STATUS: FAILED <why>                 cannot be done
 | `WAITING` | the card says what it waits for; weft wakes it with a short *check on it now* after `recheck_s` (5 min), then 15 min, then 30 min from then on, until it is DONE, or an ISSUE after six checks |
 | nothing | a step of a chain is asked once for the line; if that does not help, silence is the end, so a flow never hangs. A lone card (nothing waits for its answer) is simply done, with no extra turn |
 
-The message is read from the screen. Claude Code keeps its own history on the alternate screen and
-shows only the last rows of it, so while a step runs weft lays each frame of the screen over the
-answer so far (rows the frames share are matched, a line that is still being written is taken in
-place): a long answer arrives whole, head included. What the window still shows from before the
-prompt (the end of the last answer, with whatever it asked there) is not part of this one. Nor is
-what Claude Code shows of its tools (it redraws them in place while it works), a message of yours, or
-a frame of the view you scrolled up on its card (the label *Jump to bottom (ctrl+End)* says so): the
-result is the agent's **last message**, from the row it begins on (Claude Code marks a message in
-the text colour, a tool in green, red or dim grey). A last message of a line or two ("the summary
-above stands") brings the one before it along. What it wrote while you kept its view scrolled up is
-on no screen weft saw, and is a gap in the result.
+The status line is read from the screen. The result is the agent's **last message**, and that comes
+from the log its CLI keeps of the session (Claude Code, Codex and agy each write one; see *Sessions*
+under the agents' settings): word for word, with the headings, bold and code it was written in,
+however far up its view is scrolled and whatever is drawn over it. A last message of a line or two
+("the summary above stands", a status line weft had to ask for) brings the report before it along.
+When a board starts, results an older weft had read off the screen are looked up in those logs and
+put right; what an agent reported with `weft done` is never touched.
 
-It is plain text on the screen, so it needs no tool, no shell, no permission and no particular CLI:
-claude, codex, agy or anything with a prompt, in any permission mode. It costs one instruction in
-the prompt (about 70 tokens the first time in a session, a one-line reminder after) and one line at
-the end of each answer (not part of the card's result), no extra turn. What you type straight into
-an agent's terminal gets nothing, and neither do weft's own requests (commit, screenshot, handover:
-those weft checks itself, with git, a file or a test run). `"chain_status": false` in `config.json`
-turns it off.
+Where there is no log (another CLI, a program of your own, a turn that broke off), the message is
+read from the screen too. Claude Code keeps its own history on the alternate screen and shows only
+the last rows of it, so while a step runs weft lays each frame of the screen over the answer so
+far (rows the frames share are matched, a line that is still being written is taken in place): a
+long answer arrives whole, head included. What the window still shows from before the prompt (the
+end of the last answer, with whatever it asked there) is not part of this one. Nor is what Claude
+Code shows of its tools (it redraws them in place while it works), a summary of its thoughts (a
+message that ends in *· summary*), a message of yours, or a frame of the view you scrolled up on
+its card (the label *Jump to bottom (ctrl+End)* says so, in any case): the result is the last
+message, from the row it begins on (Claude Code marks a message in the text colour, a tool in
+green, red or dim grey). What it wrote while you kept its view scrolled up is on no screen weft
+saw, and is a gap in a result read this way.
+
+The status line is plain text on the screen, so it needs no tool, no shell, no permission and no
+particular CLI: claude, codex, agy or anything with a prompt, in any permission mode. It costs one
+instruction in the prompt (about 70 tokens the first time in a session, a one-line reminder after)
+and one line at the end of each answer (not part of the card's result), no extra turn. What you
+type straight into an agent's terminal gets nothing, and neither do weft's own requests (commit,
+screenshot, handover: those weft checks itself, with git, a file or a test run). `"chain_status":
+false` in `config.json` turns it off.
 
 ### Done, but still asking
 
@@ -1209,7 +1218,14 @@ starts a twin on a copy (claude `--resume {} --fork-session`, codex `fork {}`), 
 the CLI prints right before its id when it ends (codex `codex resume `, agy `--conversation=`) and
 `exit_keys` end it at its prompt so it does (`["C-c"]`, agy `["C-c", "C-c"]`). They go right after
 the agent's own `cmd`, before the flags weft adds. An agent without them starts every process anew,
-and its first prompt then says what the card did before.
+and its first prompt then says what the card did before. `session_log` says where the CLI keeps the
+log of a session, which results are read from (`{}` is the session's id, `*` anything within one
+name, `${NAME:-~/.x}` a folder a variable can move): claude
+`${CLAUDE_CONFIG_DIR:-~/.claude}/projects/*/{}.jsonl`, codex
+`${CODEX_HOME:-~/.codex}/sessions/*/*/*/rollout-*{}.jsonl`, agy
+`~/.gemini/antigravity-cli/brain/{}/.system_generated/logs/transcript_full.jsonl`. Codex and agy name
+their session only when they end: until then its log is the one the prompt is in. `""` = results are
+read off the screen.
 
 **Turns.** Agents that name the same `serial` take turns: while a card of one of them works on a
 prompt, what the others have queued waits, and the one that waited longest goes next (for a model
@@ -1281,6 +1297,7 @@ src/engine/        the single actor that owns all state
     merge.rs       a queued prompt joins its agent when asked: its links and reasoning level become the agent's
     each.rs        "for each": the jobs an answer lists, one copy of the next card per job, joined again
     run.rs         reading a screen, finishing a step, settling, the prompt queue
+    said.rs        what an agent said last, from its session's log: the result of a step that handed none in
     reads.rs       a model reads a report for what it leaves to the person; the card waits for it
     agent.rs       the process side: spawn in tmux, type, stop
     checks.rs      watches: screenshots, tests, changes, the ETA countdown

@@ -300,9 +300,12 @@ pub enum Cmd {
     /// The models ollama has, those in memory, and the local cards at work (answered by itself:
     /// see `Engine::handle`).
     WriteModels {},
-    /// Open a file or folder a link in a terminal points at, with the desktop's program for it.
+    /// Open a file or folder a link points at, with the desktop's program for it. `id`: the card whose
+    /// text holds the link, for a path relative to its folder.
     OpenLink {
         path: String,
+        #[serde(default)]
+        id: Option<String>,
     },
     /// What is uncommitted in one file of a work tree, as a diff (answered by itself: see `Engine::handle`).
     DirtDiff {
@@ -630,7 +633,7 @@ impl Engine {
             Cmd::Done { id, ok, text, issue } => self.cmd_done(id, ok, text, issue),
             Cmd::Skip { id } => self.cmd_skip(id),
             Cmd::Watch { id } => self.cmd_watch(client, id),
-            Cmd::OpenLink { path } => self.cmd_open_link(path),
+            Cmd::OpenLink { path, id } => self.cmd_open_link(path, id),
             Cmd::Write { job, ask } => self.cmd_write(client, job, ask),
             Cmd::WriteStop { job } => self.cmd_write_stop(job),
             Cmd::Scroll { id, offset } => self.cmd_scroll(client, id, offset),

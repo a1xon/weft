@@ -480,13 +480,16 @@ fn is_table_rule(t: &str) -> bool {
 /// dim grey while it runs. (Codex's `•` is not looked at: its answers are read as they were.)
 pub fn message_starts(screen: &Screen) -> Vec<String> {
     let (_, cols) = screen.size();
-    screen
-        .rows(0, cols)
+    let rows: Vec<String> = screen.rows(0, cols).collect();
+    // (a summary of its thoughts is no message: see `ends_thought`)
+    let thought = |r: usize| rows[r..].iter().take_while(|l| !l.trim().is_empty()).any(|l| ends_thought(l));
+    rows.iter()
         .enumerate()
+        .filter(|(r, _)| !thought(*r))
         .filter(|(r, _)| {
             screen.cell(*r as u16, 0).is_some_and(|c| matches!(c.contents(), "●" | "⏺") && !c.dim() && text_colour(c.fgcolor()))
         })
-        .map(|(_, row)| message_key(&row))
+        .map(|(_, row)| message_key(row))
         .filter(|k| !k.is_empty())
         .collect()
 }
@@ -533,10 +536,11 @@ pub fn frame_rows(screen: &Screen) -> Vec<String> {
 pub fn scroll_marked(screen: &Screen, patterns: &[String], rows: usize) -> bool {
     let (n, cols) = screen.size();
     let texts: Vec<String> = screen.rows(0, cols).collect();
-    let pats: Vec<&str> = patterns.iter().map(|p| p.trim()).filter(|p| !p.is_empty()).collect();
+    // (in any case: "(ctrl+End)" became "(ctrl+end)" in 2.1.35x, and views scrolled up were read as they stood)
+    let pats: Vec<String> = patterns.iter().map(|p| p.trim().to_lowercase()).filter(|p| !p.is_empty()).collect();
     (0..n).rev().filter(|&r| !texts[r as usize].trim().is_empty()).take(rows).any(|r| {
-        let text = &texts[r as usize];
-        if pats.iter().any(|p| text.trim_end().ends_with(p)) {
+        let text = texts[r as usize].to_lowercase();
+        if pats.iter().any(|p| text.trim_end().ends_with(p.as_str())) {
             return true;
         }
         // the highlighted runs of the row: a label is short, a highlighted line of a diff is not
@@ -546,7 +550,7 @@ pub fn scroll_marked(screen: &Screen, patterns: &[String], rows: usize) -> bool 
             match screen.cell(r, k).filter(|c| c.bgcolor() != Color::Default) {
                 Some(c) => run.push_str(if c.has_contents() { c.contents() } else { " " }),
                 None => {
-                    found |= run.chars().count() <= 48 && pats.iter().any(|p| run.contains(p));
+                    found |= run.chars().count() <= 48 && pats.iter().any(|p| run.to_lowercase().contains(p.as_str()));
                     run.clear();
                 }
             }
@@ -605,6 +609,22 @@ pub fn dedent(text: &str) -> String {
     text.lines().map(|l| l.get(cut.min(indent(l))..).unwrap_or("")).collect::<Vec<_>>().join("\n")
 }
 
+/// A hint a CLI draws under or beside an answer: the survey of Claude Code ("How is Claude doing this
+/// session? (optional)" and its row of choices), the meter of its context, a plan's limit (Codex). The
+/// live view shows them; an answer read off the screen leaves them out.
+fn is_hint(t: &str) -> bool {
+    t.starts_with("How is Claude doing this session?")
+        || (t.starts_with("1: Bad") && t.ends_with("0: Dismiss"))
+        || t.ends_with("% until auto-compact")
+        || (t.starts_with('⚠') && t.contains(" limit: ") && t.contains("% left"))
+}
+
+/// The end of a summary of the model's thoughts. Claude Code draws it like a message of the agent, white
+/// marker and all, and tells it apart by this last word only.
+fn ends_thought(t: &str) -> bool {
+    t.trim_end().ends_with("· summary")
+}
+
 /// The rows of `rows` that are the agent's words: no blank runs, echo of `prompt`, tool calls,
 /// input box or terminal chrome. Applying it twice changes nothing.
 pub fn response_rows(rows: &[String], prompt: &str, chrome: &[String]) -> Vec<String> {
@@ -619,7 +639,14 @@ pub fn response_rows(rows: &[String], prompt: &str, chrome: &[String]) -> Vec<St
             }
             continue;
         }
-        if (is_noise(t, chrome) && !is_table_rule(t)) || is_tool_call(t) || is_spinner(t) || t.contains("[Pasted text") {
+        if ends_thought(t) {
+            // the rows of it above this one go as well
+            while out.last().is_some_and(|p| !p.is_empty()) {
+                out.pop();
+            }
+            continue;
+        }
+        if (is_noise(t, chrome) && !is_table_rule(t)) || is_hint(t) || is_tool_call(t) || is_spinner(t) || t.contains("[Pasted text") {
             continue;
         }
         if matches!(t.chars().next(), Some('❯' | '›')) {
@@ -852,6 +879,28 @@ mod tests {
             "\x1b[42m+ const MARK: &str = \"Jump to bottom (ctrl+End) \u{2193}\"; // the label over the input box\x1b[49m\n\u{276f}",
         );
         assert!(!scroll_marked(diff.screen(), &pats, 10), "a highlighted line of a diff");
+        // 2.1.358 writes it in small letters, with other words before it
+        for label in ["3 new messages (ctrl+end) \u{2193}", "Waiting for your answer (ctrl+end) \u{2193}"] {
+            let over = screen_of(&format!("  The model checks\x1b[97;100m {label} \x1b[39;49m a test.\n\u{276f}"));
+            assert!(scroll_marked(over.screen(), &pats, 10), "{label}");
+        }
+    }
+
+    #[test]
+    fn a_summary_of_its_thoughts_and_the_hints_under_an_answer_are_not_the_answer() {
+        // rubbermetrics-website n1292, n1293 and ttVideoAnalyze n55 (December 2026)
+        let p = screen_of(
+            "\x1b[97m\u{25cf}\x1b[39m The gateway uses a library with an advisory, so I'll\n  reproduce it locally.\n  \u{b7} summary\n\n\
+             \x1b[97m\u{25cf}\x1b[39m The types page is live.",
+        );
+        assert_eq!(message_starts(p.screen()), vec!["The types page is live.".to_string()]);
+        let rows = v(&[
+            "\u{25cf} The gateway uses a library with an advisory, so I'll", "  reproduce it locally.", "  \u{b7} summary", "",
+            "\u{25cf} The types page is live.", "  - nine languages", "", "  How is Claude doing this session? (optional)",
+            "  1: Bad    2: Fine   3: Good   0: Dismiss", "                              3% until auto-compact",
+        ]);
+        assert_eq!(response_rows(&rows, "", &[]), v(&["  The types page is live.", "  - nine languages"]));
+        assert_eq!(response_rows(&v(&["a 5h limit: 20% is what the docs say"]), "", &[]).len(), 1, "words about one stay");
     }
 
     #[test]

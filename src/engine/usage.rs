@@ -215,7 +215,7 @@ fn find<'a>(v: &'a Value, key: &str) -> Option<&'a Value> {
 }
 
 /// "2026-10-23T22:52:35Z" / "...+02:00": ms since 1970.
-fn rfc3339_ms(s: &str) -> Option<u64> {
+pub(super) fn rfc3339_ms(s: &str) -> Option<u64> {
     let n = |r: std::ops::Range<usize>| s.get(r).and_then(|x| x.parse::<i64>().ok());
     let (y, mo, d, h, mi, se) = (n(0..4)?, n(5..7)?, n(8..10)?, n(11..13)?, n(14..16)?, n(17..19)?);
     let tail = s.get(19..)?.trim_start_matches(|c: char| c == '.' || c.is_ascii_digit());

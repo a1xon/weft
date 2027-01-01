@@ -61,6 +61,7 @@ mod repo;
 mod resume;
 mod rewind;
 mod run;
+mod said;
 mod state;
 #[cfg(test)]
 mod tests;
@@ -167,6 +168,12 @@ pub enum Ev {
     Snapshot {
         id: String,
         snap: Option<Snap>,
+    },
+    /// What an agent's session log has in place of a result read off its screen (see said.rs).
+    Reread {
+        id: String,
+        old: String,
+        found: said::Found,
     },
     /// What an agent's CLI says it can run.
     Models {
@@ -481,6 +488,7 @@ impl Engine {
     pub async fn adopt(&mut self) {
         self.adopt_windows().await;
         self.resume_steps();
+        self.reread_results();
     }
 
     async fn adopt_windows(&mut self) {
@@ -684,6 +692,7 @@ impl Engine {
             Ev::Cp { id, n, at, res } => self.on_cp(id, n, at, res),
             Ev::Rewound { id, res } => self.on_rewound(id, res),
             Ev::Snapshot { id, snap } => self.on_snapshot(id, snap),
+            Ev::Reread { id, old, found } => self.on_reread(id, old, found),
             Ev::Proj(v) => self.on_project(v),
             Ev::Owners(v) => self.on_owners(v),
             Ev::Hand { to, from, brief, facts } => self.on_hand(&to, &from, brief, facts),

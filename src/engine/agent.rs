@@ -397,7 +397,7 @@ impl Engine {
             rt.typing = None;
             return;
         };
-        match if t.started_turn(rt.turn) { Typed::Taken } else { t.next(rt.parser.screen(), rt.queued, rt.last_change, now, submit) } {
+        match if t.started_turn(rt.turn) { Typed::Taken } else { t.next(rt.parser.screen(), rt.queued, rt.last_change, now, submit).unless(rt.attn) } {
             Typed::Wait => {}
             Typed::Enter => {
                 tm.send_key(&pane, "Enter");

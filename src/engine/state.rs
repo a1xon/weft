@@ -121,6 +121,12 @@ pub(super) struct Step {
     pub(super) report: Option<String>,
     /// it handed its result in itself (`weft done|fail`): what it says is not read off the screen
     pub(super) given: bool,
+    /// its answer came from its session's log, word for word (see said.rs)
+    #[serde(default)]
+    pub(super) logged: bool,
+    /// when its prompt went in (ms since the epoch)
+    #[serde(default)]
+    pub(super) at: u64,
     /// the questions the person answered on the way (quoted in their answer): asked again, they hold nothing
     pub(super) answered: Vec<String>,
     /// the report they answered: what is read while the agent works on their answers
@@ -277,6 +283,18 @@ const TAKEN_WITHIN: Duration = Duration::from_millis(1500);
 const STILL_FOR: Duration = Duration::from_millis(1000);
 /// ... and the message is pasted again only this long after the first try.
 const LOST_AFTER: Duration = Duration::from_millis(3000);
+
+impl Typed {
+    /// A dialog is on the screen (`dialog`): no key goes into it. An Enter or a paste would choose in it
+    /// for the person: one that came up while a prompt was on its way in was Codex's "Update now", and
+    /// weft's Enter started the update (2027-01-01). The prompt goes on once it is gone.
+    pub(super) fn unless(self, dialog: bool) -> Typed {
+        match self {
+            Typed::Enter | Typed::Paste | Typed::GaveUp if dialog => Typed::Wait,
+            t => t,
+        }
+    }
+}
 
 impl Typing {
     pub(super) fn new(text: &str, checked: bool, screen: &vt100::Screen, now: Instant) -> Typing {
@@ -446,6 +464,11 @@ pub(super) struct Rt {
     /// the output was read off the screen: the agent went quiet without handing a result in, so
     /// what it said last is at the end (a report reads from its start)
     pub(super) out_read: bool,
+    /// The result is the agent's own text: it handed it in, or it came from its session's log (or that log was
+    /// looked at and has nothing better). One read off the screen is looked up again, see `reread_results`.
+    pub(super) out_sure: bool,
+    /// the log of its session, found by its prompt (an agent whose session has no known id yet)
+    pub(super) log: Option<PathBuf>,
     pub(super) queue: VecDeque<QItem>,
     pub(super) cur: Option<Step>,
     pub(super) steps: Vec<StepRec>,
@@ -828,6 +851,8 @@ impl Rt {
             ok: None,
             output: None,
             out_read: false,
+            out_sure: false,
+            log: None,
             queue: VecDeque::new(),
             cur: None,
             steps: Vec::new(),
@@ -890,6 +915,7 @@ impl Rt {
             ok: self.ok,
             output: self.output.clone(),
             out_read: self.out_read,
+            out_sure: self.out_sure,
             runs: self.runs,
             inputs: self.inputs.clone(),
             worktree: self.worktree.clone(),
@@ -948,6 +974,7 @@ impl Rt {
         self.ok = s.ok;
         self.output = s.output;
         self.out_read = s.out_read;
+        self.out_sure = s.out_sure;
         self.runs = s.runs;
         self.inputs = s.inputs;
         self.worktree = s.worktree;
@@ -1281,6 +1308,8 @@ pub(super) struct Saved {
     pub(super) output: Option<String>,
     #[serde(default)]
     pub(super) out_read: bool,
+    #[serde(default)]
+    pub(super) out_sure: bool,
     #[serde(default)]
     pub(super) runs: u32,
     #[serde(default)]

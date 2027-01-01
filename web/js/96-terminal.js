@@ -165,9 +165,13 @@ function markTermLinks() {
 function tlinkTitle(href) { return (/^(https?|mailto):/i.test(href) ? 'open ' : 'open with its program: ') + href; }
 async function openTermLink(href) {
   if (/^(https?|mailto):/i.test(href)) { window.open(href, '_blank', 'noopener'); return; }
-  const r = await req('open_link', { path: href });
+  openFileLink(href);
+}
+/* a file on this machine, with its program; `id` = the card whose text names it, for a path from its folder */
+async function openFileLink(href, id) {
+  const r = await req('open_link', { path: href, id: id || null });
   if (!r || !r.ok) toast('err', (r && r.error) || 'could not open it');
-  else toast('info', `opened ${href.split('/').pop() || href}`, { ms: 2500 });
+  else toast('info', `opened ${(r.path || href).split('/').pop() || href}`, { ms: 2500 });
 }
 function closeFocus() {
   if (S.focus) send('watch', { id: null });

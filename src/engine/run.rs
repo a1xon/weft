@@ -268,7 +268,7 @@ const READ_SCROLLED: Duration = Duration::from_secs(20);
                 self.finish_task(id, None, How::Quiet);
             }
             Act::Fail(why) => {
-                let said = self.rt.get_mut(id).and_then(|r| answer_in(&mut r.parser, r.cur.as_ref()?, &chrome));
+                let said = self.answer(id);
                 let why = if why.is_empty() { "the agent said it could not do it".to_string() } else { why };
                 let out = match said.map(|t| words::strip_status(&t)).filter(|t| !t.is_empty()) {
                     Some(t) => format!("{why}\n\n{t}"),
@@ -376,12 +376,11 @@ const READ_SCROLLED: Duration = Duration::from_secs(20);
     /// nothing goes on and nothing is filed while the question hangs. They answer in the same
     /// session, or let it go as it is (`cmd_skip`). Returns how many things it asks them.
     fn finish_task(&mut self, id: &str, text: Option<String>, how: How) -> usize {
-        let chrome = self.cfg.chrome.clone();
-        let said = match self.rt.get_mut(id) {
-            Some(Rt { cur: Some(c), parser, .. }) if c.task => {
-                text.clone().filter(|t| !t.trim().is_empty()).or_else(|| answer_in(parser, c, &chrome).map(|t| words::strip_status(&t)))
-            }
-            _ => None,
+        let task = self.rt.get(id).and_then(|r| r.cur.as_ref()).is_some_and(|c| c.task);
+        let said = match &text {
+            _ if !task => None,
+            Some(t) if !t.trim().is_empty() => text.clone(),
+            _ => self.answer(id).map(|t| words::strip_status(&t)),
         };
         // a model reads it first, and the card stays at work until it has (reads.rs)
         if let Some(t) = said.clone() {
@@ -422,7 +421,6 @@ const READ_SCROLLED: Duration = Duration::from_secs(20);
     /// something, or an ISSUE. The step is done, its report (or what the agent said in it) is the
     /// result, and what comes after the card goes on (its commit, push, ...).
     pub(super) fn cmd_skip(&mut self, id: String) -> Value {
-        let chrome = self.cfg.chrome.clone();
         let Some(rt) = self.rt.get_mut(&id) else {
             return json!({"ok": false, "error": "no such node"});
         };
@@ -439,10 +437,7 @@ const READ_SCROLLED: Duration = Duration::from_secs(20);
             return json!({"ok": true});
         }
         // (a reading of its report that is still on its way is dropped with the step)
-        let said = report.or_else(|| {
-            let c = rt.cur.as_ref()?;
-            answer_in(&mut rt.parser, c, &chrome).map(|t| words::strip_status(&t)).filter(|t| !t.trim().is_empty())
-        });
+        let said = report.or_else(|| self.answer(&id).map(|t| words::strip_status(&t)).filter(|t| !t.trim().is_empty()));
         self.step_done(&id, true, said.or(issue), How::Signal);
         json!({"ok": true})
     }
@@ -453,20 +448,23 @@ const READ_SCROLLED: Duration = Duration::from_secs(20);
         let Some(node) = self.node(id) else { return };
         let exit_node = node.finish == Finish::Exit;
         let chrome = self.cfg.chrome.clone();
+        let given = text.filter(|t| !t.trim().is_empty());
+        // (a program that ran to its end printed its result: no session to look up)
+        let from_exit = how == How::Exit && exit_node;
+        let said = if given.is_none() && !from_exit { self.answer(id) } else { None };
         let (out, read) = {
             let Some(rt) = self.rt.get_mut(id) else { return };
             let cur = rt.cur.take();
             // what the agent did not hand in itself was read off its screen
             let read = cur.as_ref().map_or(how != How::Signal, |c| !c.given);
             let prompt = cur.as_ref().map(|c| c.prompt.clone()).unwrap_or_default();
-            let given = text.filter(|t| !t.trim().is_empty());
             let out = match given {
                 Some(t) => t,
-                None if how == How::Exit && exit_node => term::transcript_clean(&mut rt.parser, 80, &chrome),
+                None if from_exit => term::transcript_clean(&mut rt.parser, 80, &chrome),
                 None => {
                     // what weft typed into the session afterwards (a reminder, a question) is not part of the answer
                     let said = match cur.as_ref() {
-                        Some(c) => answer_in(&mut rt.parser, c, &chrome),
+                        Some(_) => said,
                         None => new_since(&mut rt.parser, &[], "", &chrome),
                     };
                     said.map(|t| words::strip_status(&t))
@@ -475,8 +473,11 @@ const READ_SCROLLED: Duration = Duration::from_secs(20);
                 }
             };
             let out = tail_bytes(&out, 60_000).to_string();
-            // (the agent's last message, read off its screen, reads from its start like a report)
-            let read = read && !cur.as_ref().is_some_and(|c| opens_message(&rt.parser, c, &out));
+            let logged = cur.as_ref().is_some_and(|c| c.logged);
+            rt.out_sure = !read || logged;
+            // (the agent's last message, read off its screen, reads from its start like a report; off a view
+            // that stands scrolled up it is some older part of the conversation)
+            let read = read && !logged && (rt.scrolled || !cur.as_ref().is_some_and(|c| opens_message(&rt.parser, c, &out)));
             rt.steps.push(StepRec { prompt, text: out.clone(), ok });
             if rt.steps.len() > 12 {
                 rt.steps.remove(0);
@@ -682,7 +683,7 @@ const READ_SCROLLED: Duration = Duration::from_secs(20);
         tm.send_bytes(&pane, &term::paste_payload(rt.parser.screen(), &item.text));
         rt.typing = Some(Typing { turn: rt.turn, ..Typing::new(&item.text, true, rt.parser.screen(), Instant::now()) });
         let before = term::lines(&mut rt.parser);
-        rt.cur = Some(Step { expect_signal, rule, lone: !consumed, task, answered, earlier, ..Step::new(item.text.clone(), before) });
+        rt.cur = Some(Step { at: now_ms(), expect_signal, rule, lone: !consumed, task, answered, earlier, ..Step::new(item.text.clone(), before) });
         rt.issue = None;
         rt.waiting = None;
         rt.limit = None;
@@ -872,6 +873,7 @@ const READ_SCROLLED: Duration = Duration::from_secs(20);
             let Some(rt) = self.rt.get_mut(&id) else { return json!({"ok": false, "error": "no such node"}) };
             rt.output = Some(text);
             rt.out_read = false;
+            rt.out_sure = true;
             rt.ui = true;
             self.state_dirty = true;
         }
@@ -897,12 +899,13 @@ const READ_SCROLLED: Duration = Duration::from_secs(20);
     }
 }
 
-/// What the agent said in step `c`. While the echo of what was typed is still on the screen, the
+/// What the agent said in step `c`, read off its screen: where its session's log does not have it
+/// (`Engine::answer`, said.rs). While the echo of what was typed is still on the screen, the
 /// whole answer is there as the agent left it. Once it scrolled away, the rows that left the window
 /// are only in the frames collected on the way (see `Step::rebuilt`).
 /// Of all that, its last message (see `term::last_message`): the tools it ran on the way, its notes
 /// between them, a message the person typed in meanwhile are what the live view showed, not its result.
-fn answer_in(parser: &mut vt100::Parser, c: &Step, chrome: &[String]) -> Option<String> {
+pub(super) fn answer_in(parser: &mut vt100::Parser, c: &Step, chrome: &[String]) -> Option<String> {
     let starts = starts_of(parser, c);
     let last = |t: String| term::last_message(&t, &starts).unwrap_or(t);
     let tail = new_since(parser, &c.before, &c.typed(), chrome).map(last);

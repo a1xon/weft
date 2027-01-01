@@ -465,6 +465,15 @@ mod tests {
         assert_eq!(at("You've hit your usage limit. Try again in 2 hours 13 minutes.").as_deref(), Some("Oct 17 14:13"));
         assert_eq!(at("quota resets in 4h 13m").as_deref(), Some("Oct 17 16:13"));
         assert_eq!(at("resets in 1d2h").as_deref(), Some("Oct 18 14:00"));
+        // agy: the notice, and the menu under it, of which the last lines are read
+        let agy = &crate::model::Config::default().agents["agy"].limits;
+        let notice = "\u{26a0} You've reached your Google AI Pro \u{b7} Trial quota limit. Resets Jan 5 at 10:01 AM.";
+        let menu = format!("{notice}\nUpgrade your plan:\n{}> Upgrade your plan\n  Add AI credits\n  Switch model\n  Not now\n  \
+                            Wait until quota resets Jan 5 at 10:01 AM\n\nKeyboard: \u{2191}/\u{2193} navigate", "a line\n".repeat(9));
+        for said in [notice.to_string(), menu] {
+            let line = limit_line(&said, agy).expect("it is a limit");
+            assert_eq!(at(&line).as_deref(), Some("Jan 5 10:01"), "{line}");
+        }
         // 24 hours, a weekday, an epoch
         assert_eq!(at("resets at 18:45").as_deref(), Some("Oct 17 18:45"));
         assert_eq!(at("limit resets Mon 9am").as_deref(), Some("Oct 19 09:00"));

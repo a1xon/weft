@@ -61,8 +61,9 @@ impl Engine {
 
     /// Open what a link in a terminal points at: a file or folder on this machine with the
     /// desktop's program for it. (A web address the page opens itself.)
-    pub(super) fn cmd_open_link(&mut self, path: String) -> Value {
-        match openable(Path::new(&path)) {
+    pub(super) fn cmd_open_link(&mut self, path: String, id: Option<String>) -> Value {
+        let base = id.and_then(|id| self.node(&id).map(|n| self.node_dir(n))).unwrap_or_default();
+        match to_open(&path, &base) {
             Ok(p) => {
                 let opener = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
                 let started = std::process::Command::new(opener)
@@ -79,6 +80,12 @@ impl Engine {
             Err(e) => json!({"ok": false, "error": e}),
         }
     }
+}
+
+/// What the target of a link opens, as it was written: `file:///x/a%20b.md`, `/x/a.rs#L12`, `docs/a.md`
+/// (from `base`, the folder of the card; without one only a full path opens).
+fn to_open(t: &str, base: &Path) -> Result<PathBuf, String> {
+    openable(Path::new(&target(t, base).ok_or("no program opens that kind of link")?))
 }
 
 /// A path a link may open: one that is there, absolute, and no launcher (a `.desktop` file runs
@@ -342,6 +349,13 @@ mod t {
         assert!(openable(&base.join("src/main.rs")).is_ok());
         assert!(openable(&base.join("gone.md")).is_err());
         assert!(openable(Path::new("src/main.rs")).is_err());
+        // a link in a result comes as the agent wrote it
+        std::fs::write(base.join("a b.md"), "x").unwrap();
+        let there = Ok(base.join("a b.md"));
+        assert_eq!(to_open(&format!("file://{}/a%20b.md#L12", base.display()), Path::new("")), there);
+        assert_eq!(to_open("a b.md:12", &base), there);
+        assert!(to_open("a b.md", Path::new("")).is_err(), "relative to no folder");
+        assert!(to_open("vscode://file/x", &base).is_err());
         std::fs::remove_dir_all(&base).ok();
     }
 
