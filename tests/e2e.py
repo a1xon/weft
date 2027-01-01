@@ -631,6 +631,31 @@ try:
     check(status(dn) == ("done", 2) and open(dn_log).read().count("ran") == 1, "once, on that input (%s)" % (status(dn),))
     check("the-push-is-in" in call("result", id=dn).get("text", ""), "which it was given as its prompt file")
 
+    # 14b. a card asleep at its usage limit, a reboot, and the reset: it comes back on its own
+    # conversation (--resume), not as a new session that is only told what it did
+    clear()
+    lm = add(name="limited", agent="claude", prompt="remember TASK-MARKER-42 HIT_LIMIT=1")
+    call("run")
+    check(wait(lambda: "hit your session limit" in call("read", id=lm).get("text", "").lower(), "the limit line", 60),
+          "an agent stops at its usage limit")
+    check(wait(lambda: json.load(open(PROJ + "/.weft/state.json"))[lm].get("limit"), "the limit saved"), "the sleep is saved with the board")
+    sid = json.load(open(PROJ + "/.weft/state.json"))[lm]["session"]
+    # the machine reboots: the daemon and the tmux server go
+    os.kill(info()["pid"], 9)
+    tmux("kill-server")
+    time.sleep(0.5)
+    start_daemon()
+    call("limit_wake", id=lm)
+    check(wait(lambda: "resumed session %s" % sid in call("read", id=lm).get("text", ""), "the resumed screen", 60),
+          "after a reboot the reset starts it again on its conversation")
+
+    def carry_on():
+        # the tick wakes a due limit again and again until the carry-on is taken
+        call("limit_wake", id=lm)
+        return "usage limit has reset" in received(lm)
+
+    check(wait(carry_on, "the carry-on", 60), "and the carry-on is typed into it once it takes input")
+
     # 15. quitting leaves nothing behind
     for n in call("ls")["nodes"]:
         call("node_del", id=n["id"])

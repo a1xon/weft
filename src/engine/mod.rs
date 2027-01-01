@@ -837,6 +837,8 @@ impl Engine {
                     if let Some(rt) = self.rt.get_mut(&id) {
                         rt.alive = false;
                         rt.cur = None;
+                        // (its window went, not its conversation: the next start takes it up again)
+                        rt.resuming = false;
                     }
                     self.set_status(&id, Status::Stopped);
                 }

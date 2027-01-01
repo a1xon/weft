@@ -21,10 +21,9 @@ pub(super) struct Limit {
     /// no limit: its turn broke off on an API error
     #[serde(default)]
     pub(super) error: bool,
-    /// its window was started again for this wake (after a reboot): the carry-on waits until the
-    /// CLI takes input
+    /// how often its window was started again for this wake, having gone while it slept (a reboot)
     #[serde(default)]
-    pub(super) started: bool,
+    pub(super) restarts: u8,
 }
 
 /// How often one step sleeps off a limit before the person is asked.
@@ -38,6 +37,11 @@ const LONGEST_MS: u64 = 8 * 86_400_000;
 const ERROR_WAIT_MS: u64 = 60_000;
 const ERROR_WAIT_MAX_MS: u64 = 15 * 60_000;
 const MAX_ERROR_TRIES: u32 = 8;
+/// How often a card whose window went while it slept is started again to carry on: its conversation
+/// taken up again, then (that process ended before it took anything, resume.rs) a new one that is
+/// told what the card did. A start that does not hold either is the person's to look at: before,
+/// it was started again every second, forever.
+const MAX_RESTARTS: u8 = 2;
 
 impl Engine {
     /// The step's output ends with the CLI saying it ran into its usage limit: those lines.
@@ -83,7 +87,7 @@ impl Engine {
         }
         let now = now_ms();
         let until = now + (ERROR_WAIT_MS << (tries - 1).min(8)).min(ERROR_WAIT_MAX_MS);
-        rt.limit = Some(Limit { until, said, known: false, error: true, started: false });
+        rt.limit = Some(Limit { until, said, known: false, error: true, restarts: 0 });
         rt.ui = true;
         self.state_dirty = true;
         // (the card counts down every try: the first one is worth a word)
@@ -106,7 +110,7 @@ impl Engine {
             self.raise_issue(id, format!("It is still at its usage limit after {MAX_SLEEPS} tries. The CLI says: {said}"));
             return;
         }
-        rt.limit = Some(Limit { until, said, known: at.is_some(), error: false, started: false });
+        rt.limit = Some(Limit { until, said, known: at.is_some(), error: false, restarts: 0 });
         rt.ui = true;
         self.state_dirty = true;
         let when = if at.is_some() { "resumes" } else { "tries again" };
@@ -146,16 +150,27 @@ impl Engine {
         if !rt.alive {
             // nothing to type into: its window did not come back (a reboot). A finished card has
             // nothing to carry on with; another is started again (a resumed session, or a new one
-            // that is told what the card did, resume.rs)
-            let restart = !rt.finished && !rt.spawning;
+            // that is told what the card did, resume.rs), its step kept (`on_spawned`)
             if rt.finished {
                 rt.limit = None;
                 rt.ui = true;
                 return;
             }
-            if restart && self.tmux.is_some() {
-                self.start(id);
+            if rt.spawning || self.tmux.is_none() {
+                return;
             }
+            let Some(l) = rt.limit.as_mut() else { return };
+            if l.restarts >= MAX_RESTARTS {
+                // (a start that fails, or a process that ends before it takes the carry-on)
+                rt.limit = None;
+                rt.ui = true;
+                self.state_dirty = true;
+                self.settle(id, false, format!("It slept at its usage limit and its window went (a reboot). Started again {MAX_RESTARTS} times to carry on, it ended each time before it took anything."));
+                return;
+            }
+            l.restarts += 1;
+            self.state_dirty = true;
+            self.start(id);
             return;
         }
         // a CLI that was just started is still drawing its screen: it is typed into once it takes input
@@ -165,8 +180,22 @@ impl Engine {
         let Some(was) = rt.limit.take() else { return };
         rt.ui = true;
         self.state_dirty = true;
+        if was.restarts > 0 {
+            // a new process: its screen shows the conversation again, an earlier STATUS line too.
+            // What the step says from here on is what comes after the carry-on
+            let Rt { cur, parser, .. } = rt;
+            if let Some(c) = cur.as_mut() {
+                c.before = term::lines(parser);
+            }
+        }
         let (signal, rule) = rt.cur.as_ref().map_or((false, false), |c| (c.expect_signal, c.rule));
-        self.raw_type(id, &words::limit_resume(&exe, signal, rule, was.error), true);
+        let carry_on = words::limit_resume(&exe, signal, rule, was.error);
+        // a new conversation (its own could not be taken up again) is told what the card did first
+        let text = match self.session_note(id) {
+            Some(note) => format!("{note}\n\n{carry_on}"),
+            None => carry_on,
+        };
+        self.raw_type(id, &text, true);
     }
 
     pub(super) fn cmd_limit_wake(&mut self, id: String) -> Value {
@@ -533,10 +562,137 @@ mod tests {
         e.tick_limits();
         assert!(e.rt["a"].limit.is_none());
         // a restart keeps the sleep
-        e.rt.get_mut("a").unwrap().limit = Some(Limit { until: u64::MAX, said: "x".into(), known: false, error: true, started: false });
+        e.rt.get_mut("a").unwrap().limit = Some(Limit { until: u64::MAX, said: "x".into(), known: false, error: true, restarts: 0 });
         let mut back = Rt::new(80, 24);
         back.restore(e.rt["a"].to_saved());
         assert_eq!(back.limit.map(|l| (l.until, l.error)), Some((u64::MAX, true)));
+    }
+
+    /// A card that slept at its usage limit lost its window in a reboot (the machine or the tmux
+    /// server went): when the limit resets it is started again on its saved conversation, not a new
+    /// one that would only be told what it did (the note from its saved output), and the carry-on is
+    /// typed once the CLI takes input.
+    #[tokio::test]
+    async fn a_limited_card_whose_window_went_with_a_reboot_starts_again_on_its_conversation() {
+        let mut e = engine();
+        add(&mut e, "a", "a", "build the parser");
+        e.flow.nodes.iter_mut().find(|n| n.id == "a").unwrap().agent = "claude".into();
+        let sid = "11111111-2222-4333-8444-555555555555";
+        {
+            let r = e.rt.get_mut("a").unwrap();
+            r.runs = 1;
+            r.session = Some(sid.into());
+            r.armed = true;
+            r.cur = Some(Step { rule: true, ..Step::new("build the parser".into(), vec![]) });
+            r.output = Some("Half the parser is written.".into());
+            r.limit = Some(Limit { until: 1, said: "You've hit your session limit \u{b7} resets 3pm".into(), known: true, error: false, restarts: 0 });
+        }
+        // the reboot: the daemon is back with the saved state and no window
+        let saved: Vec<(String, Saved)> = e.rt.iter().map(|(i, r)| (i.clone(), r.to_saved())).collect();
+        for (id, s) in saved {
+            let mut r = Rt::new(80, 24);
+            r.restore(s);
+            e.rt.insert(id, r);
+        }
+        assert!(!e.rt["a"].alive);
+        e.tmux = Some(Tmux::sink().0); // tmux is back
+        e.limit_wake("a");
+        assert!(e.rt["a"].spawning, "the reset starts it again");
+        assert!(e.rt["a"].resuming, "on its own conversation, not a new one");
+        assert_eq!(e.rt["a"].session.as_deref(), Some(sid));
+        // its window came up
+        let ticket = e.rt["a"].spawn.unwrap();
+        e.on_spawned("a".into(), ticket, Ok(Spawned { pane: "%1".into(), win: "@1".into(), worktree: None }));
+        assert!(!e.rt["a"].blank, "it remembers its work: no note of what it did is needed");
+        assert_eq!(e.rt["a"].session.as_deref(), Some(sid));
+        // (its step goes on: before, the new process dropped it, and the card never reported)
+        assert!(e.rt["a"].armed && e.rt["a"].cur.as_ref().is_some_and(|c| c.prompt == "build the parser"), "the step is kept");
+        // it takes input: the carry-on is typed into the same session, and the limit is over
+        {
+            let r = e.rt.get_mut("a").unwrap();
+            r.painted = true;
+            r.last_change = Instant::now() - Duration::from_secs(10);
+            // the resumed conversation on the new screen, an earlier turn's status line in it
+            r.parser.process(b"\x1b[2J\x1b[H> fix the lexer\r\n\r\n\xe2\x97\x8f Fixed.\r\n\r\nSTATUS: DONE\r\n\r\n> build the parser\r\n");
+        }
+        e.limit_wake("a");
+        let shown = term::lines(&mut e.rt.get_mut("a").unwrap().parser);
+        assert_eq!(e.rt["a"].cur.as_ref().map(|c| c.before.clone()), Some(shown), "what it says counts from the carry-on on");
+        assert!(e.rt["a"].limit.is_none(), "woken");
+        let typed = e.rt["a"].typing.as_ref().map(|t| t.text.clone()).unwrap_or_default();
+        assert!(typed.contains("Carry on") && typed.contains("STATUS line as before"), "the carry-on, with its step's rule: {typed}");
+        assert!(!typed.contains("Half the parser"), "no recap for a conversation that remembers");
+        assert_eq!(e.rt["a"].session.as_deref(), Some(sid));
+    }
+
+    /// The card cannot be started again after its limit reset (its CLI is gone, the start fails, the
+    /// process ends at once): it was started again every second, forever. Its conversation is tried,
+    /// then a new one, then the person is told.
+    #[tokio::test]
+    async fn a_limited_card_that_cannot_be_started_again_is_tried_twice_and_then_failed() {
+        let mut e = engine();
+        add(&mut e, "a", "a", "build the parser");
+        e.flow.nodes.iter_mut().find(|n| n.id == "a").unwrap().agent = "claude".into();
+        {
+            let r = e.rt.get_mut("a").unwrap();
+            r.runs = 1;
+            r.session = Some("11111111-2222-4333-8444-555555555555".into());
+            r.armed = true;
+            r.cur = Some(Step { rule: true, ..Step::new("build the parser".into(), vec![]) });
+            r.limit = Some(Limit { until: 1, said: "You've hit your session limit".into(), known: true, error: false, restarts: 0 });
+        }
+        e.tmux = Some(Tmux::sink().0);
+        // its conversation, then a new one
+        for _ in 0..2 {
+            e.tick_limits();
+            assert!(e.rt["a"].spawning, "started again");
+            let ticket = e.rt["a"].spawn.unwrap();
+            e.on_spawned("a".into(), ticket, Err("claude-savant: subq-litellm.service failed to become ready".into()));
+        }
+        for _ in 0..5 {
+            e.tick_limits();
+            assert!(!e.rt["a"].spawning, "not again");
+        }
+        let r = &e.rt["a"];
+        assert!(r.limit.is_none() && r.finished && r.ok == Some(false), "failed, for the person to look at");
+        assert!(r.output.as_deref().is_some_and(|o| o.contains("usage limit")), "{:?}", r.output);
+        e.tmux = None;
+    }
+
+    /// The conversation could not be taken up again after a reboot: the new one is told what the card
+    /// did with the carry-on, not only to carry on with a task it never saw.
+    #[tokio::test]
+    async fn a_new_conversation_after_a_limit_and_a_reboot_is_told_what_the_card_did() {
+        let mut e = engine();
+        add(&mut e, "a", "a", "build the parser");
+        e.flow.nodes.iter_mut().find(|n| n.id == "a").unwrap().agent = "claude".into();
+        {
+            let r = e.rt.get_mut("a").unwrap();
+            r.runs = 1;
+            r.session = Some("11111111-2222-4333-8444-555555555555".into());
+            r.armed = true;
+            r.asked = "build the parser".into();
+            r.cur = Some(Step { rule: true, ..Step::new("build the parser".into(), vec![]) });
+            r.output = Some("Half the parser is written.".into());
+            r.limit = Some(Limit { until: 1, said: "You've hit your session limit".into(), known: true, error: false, restarts: 0 });
+        }
+        e.tmux = Some(Tmux::sink().0);
+        // the resumed process ends before it takes anything
+        e.tick_limits();
+        let ticket = e.rt["a"].spawn.unwrap();
+        e.on_spawned("a".into(), ticket, Ok(Spawned { pane: "%1".into(), win: "@1".into(), worktree: None }));
+        e.rt.get_mut("a").unwrap().alive = false;
+        // so the next start is a new conversation
+        e.tick_limits();
+        let ticket = e.rt["a"].spawn.unwrap();
+        e.on_spawned("a".into(), ticket, Ok(Spawned { pane: "%2".into(), win: "@2".into(), worktree: None }));
+        assert!(e.rt["a"].blank, "a new conversation");
+        e.rt.get_mut("a").unwrap().painted = true;
+        e.rt.get_mut("a").unwrap().last_change = Instant::now() - Duration::from_secs(10);
+        e.tick_limits();
+        let typed = e.rt["a"].typing.as_ref().map(|t| t.text.clone()).unwrap_or_default();
+        assert!(typed.contains("Half the parser is written.") && typed.contains("Carry on"), "{typed}");
+        e.tmux = None;
     }
 
     #[test]

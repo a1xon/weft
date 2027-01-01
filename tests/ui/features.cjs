@@ -11,7 +11,7 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   const st = id => p.locator('.nw[data-id="' + id + '"]').getAttribute('data-st');
   const waitSt = async (id, want, t = 30000) => { const t0 = Date.now(); while (Date.now() - t0 < t) { if (want.includes(await st(id))) return true; await sleep(250); } return false; };
   const emptySpot = async (want = 1) => p.evaluate(() => {
-    const rects = [...document.querySelectorAll('.nw, .menu, #fly, #omniw, #qpanel, #top, #zoom, #toasts, #gtree')].map(e => e.getBoundingClientRect());
+    const rects = [...document.querySelectorAll('.nw, .menu, #fly, #omniw, #qpanel, #top, #zoom, #toasts, #gtree, #tray')].map(e => e.getBoundingClientRect());
     const out = [];
     for (let y = 130; y < 700; y += 60) for (let x = 120; x < 1650; x += 60) {
       if (!rects.every(r => x < r.left - 30 || x > r.right + 30 || y < r.top - 30 || y > r.bottom + 30)) continue;
@@ -107,8 +107,11 @@ let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); 
   await p.waitForSelector('.nw[data-kind=gate]');
   ok(true, 'an approval gate can be placed');
   const gid = await p.locator('.nw[data-kind=gate]').getAttribute('data-id');
+  // (the gate was brought into view above the bar: the cards may have gone under the top bar)
+  { const e0 = await emptySpot(); await p.mouse.click(e0.x, e0.y); } await p.keyboard.press('f'); await sleep(600);
   const o2 = await port('n2', 'out'); const gh = await p.locator('.nw[data-id="' + gid + '"] .hd').boundingBox();
-  await p.mouse.move(o2.x + 6, o2.y + 6); await p.mouse.down(); await p.mouse.move(gh.x + 80, gh.y + 14, { steps: 8 }); await p.mouse.up();
+  await p.mouse.move(o2.x + 6, o2.y + 6); await p.mouse.down(); // (its middle: its left end may lie under the checks tray)
+  await p.mouse.move(gh.x + gh.width / 2, gh.y + 14, { steps: 8 }); await p.mouse.up();
   ok(await waitSt(gid, ['attention']), 'the gate holds the result and asks for approval (' + await st(gid) + ')');
   await p.screenshot({ path: W + '/f-4-gate.png' });
   await p.locator('.nw[data-id="' + gid + '"] .fb.go').click(); await sleep(500);

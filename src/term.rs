@@ -410,10 +410,16 @@ pub fn dialog_on(text: &str, patterns: &[String]) -> bool {
         numbered(t) || marked.is_some_and(|r| numbered(r) || (!r.is_empty() && !under_rule))
     };
     // every row with a phrase counts: an option may be one ("Yes, I trust this folder" under the
-    // highlighted "❯ No, exit"), and then the dialog's footer, its last line, is what tells it
+    // highlighted "❯ No, exit"), and then the dialog's footer, its last line, is what tells it. In
+    // any case: Claude Code 2.1.353 writes its footers in small letters ("enter to confirm · esc to
+    // cancel"), and weft typed a prompt into its trust dialog, whose Enter chose "No, exit"
+    let patterns: Vec<String> = patterns.iter().filter(|p| !p.is_empty()).map(|p| p.to_lowercase()).collect();
     rows.iter()
         .enumerate()
-        .filter(|(_, l)| patterns.iter().any(|p| !p.is_empty() && l.contains(p.as_str())))
+        .filter(|(_, l)| {
+            let l = l.to_lowercase();
+            patterns.iter().any(|p| l.contains(p.as_str()))
+        })
         .any(|(at, _)| at + 1 == rows.len() || (at..rows.len()).any(choice))
 }
 
@@ -1028,6 +1034,10 @@ All five slug tests now pass."
                          execute files here.\n\n Security guide\n\n ❯ No, exit\n   Yes, I trust this folder\n\n Enter to confirm · \
                          Esc to cancel\n\n\n";
         assert!(dialog_on(trust_now, &claude_now));
+        // 2.1.353 asks it shorter, its footer in small letters (2026-12-19: weft typed the task into it)
+        let trust_353 = " Trust this folder?\n\n /tmp/x/proj\n\n Files here can run code without asking. Learn more\n\n \
+                         ❯ No, exit\n   Yes, I trust this folder\n\n enter to confirm · esc to cancel\n";
+        assert!(dialog_on(trust_353, &claude_now));
         let perm = "● Bash(rm -rf build)\n\n Bash command\n   rm -rf build\n Do you want to proceed?\n ❯ 1. Yes\n   2. No, and tell Claude what to do differently (esc)";
         assert!(dialog_on(perm, &claude));
         let update = "✨ Update available! 0.155 -> 0.162\n\n› 1. Update now (runs `npm install -g @openai/codex`)\n  2. Skip\n  3. Skip until next version\n\n  Press enter to continue";

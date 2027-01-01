@@ -345,6 +345,10 @@ impl Engine {
                     rt.steps.clear();
                     rt.cause = Cause::Flow;
                     rt.cur = Some(Step::new(String::new(), Vec::new()));
+                } else if rt.limit.is_some() && rt.cur.is_some() {
+                    // started again to carry on with its step, which slept at a usage limit while its
+                    // window went (a reboot): the step goes on, its report is still the result that
+                    // goes down its links (the carry-on is typed once it takes input, limits.rs)
                 } else {
                     rt.armed = false;
                     rt.cur = None;
@@ -356,6 +360,8 @@ impl Engine {
             Err(e) => {
                 let Some(rt) = self.rt.get_mut(&id) else { return };
                 rt.spawning = false;
+                // (no process ever ran: the conversation was not tried, so it is not given up)
+                rt.resuming = false;
                 rt.queue.retain(|q| q.src != Src::Flow);
                 self.set_status(&id, Status::Failed);
                 self.toast("err", &format!("Could not start: {e}"));
@@ -472,6 +478,8 @@ impl Engine {
         rt.spawning = false;
         rt.spawn = None;
         rt.typing = None;
+        // (ended on purpose, not because its conversation could not be taken up: the next start has it again)
+        rt.resuming = false;
         // (what the person had typed into it ended with it)
         rt.keyed.clear();
         rt.keyed_at = None;
