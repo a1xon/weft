@@ -431,7 +431,9 @@ impl Engine {
         let waiting: Vec<String> = self
             .rt
             .iter()
-            .filter(|(i, r)| *i != id && r.hand.phase != HandPhase::None && r.hand.from.as_deref() == Some(id))
+            .filter(|(i, r)| {
+                *i != id && matches!(r.hand.phase, HandPhase::Settle | HandPhase::Asking) && r.hand.from.as_deref() == Some(id)
+            })
             .map(|(i, _)| i.clone())
             .collect();
         for w in waiting {

@@ -154,7 +154,7 @@ impl Engine {
             "hand_wait": if rt.hand.phase == HandPhase::None { Value::Null } else {
                 json!(rt.hand.from.as_ref().and_then(|f| self.node(f)).map(|n| n.name.clone()))
             },
-            "hand_phase": match rt.hand.phase { HandPhase::None => "", HandPhase::Settle => "settle", HandPhase::Asking => "asking" },
+            "hand_phase": match rt.hand.phase { HandPhase::None => "", HandPhase::Settle => "settle", HandPhase::Asking => "asking", HandPhase::Facts => "facts" },
             "gate_phase": rt.gate.phase, "gate_round": rt.gate.round, "gate_shots": rt.gate.shots,
             "gate_out": head_chars(rt.gate.out.trim(), 1800),
             "ci": ci,
@@ -167,6 +167,10 @@ impl Engine {
         v["held_typing"] = json!(rt.held_typing);
         // ... or for the card that has its model on this machine now (AgentCfg::serial)
         v["held_serial"] = json!(rt.held_serial);
+        // how full its conversation is (to a thousand tokens: it is sent when the card changes on the page)
+        if let Some(c) = rt.ctx {
+            v["ctx"] = json!({"used": c.used / 1000 * 1000, "full": c.full});
+        }
         // a queued prompt's card joins its agent when the agent takes it up, or stays (merge.rs)
         if let Some(n) = node.filter(|n| n.kind() == Kind::Step) {
             v["joins"] = json!(self.joins(id, &n.host));
@@ -296,7 +300,7 @@ impl Engine {
                         "home": home(), "git": self.proj.get(&self.boot.dir).cloned().unwrap_or(Value::Null),
                         "dirs": self.proj.iter().map(|(d, v)| (d.to_string_lossy().into_owned(), v.clone())).collect::<HashMap<_, _>>()},
             "cfg": {"agents": self.cfg.agents, "quiet_s": self.cfg.quiet_s, "cols": self.cfg.cols, "rows": self.cfg.rows,
-                    "prefs": self.cfg.prefs, "yolo": self.cfg.yolo,
+                    "prefs": self.cfg.prefs, "yolo": self.cfg.yolo, "notify": !self.cfg.notify.trim().is_empty(),
                     "archive_s": self.cfg.archive_s, "archive_flow_s": self.cfg.archive_flow_s, "each_max": self.each_max()},
             "idle": self.idle_shown,
             "hold": self.flow.hold,
@@ -489,7 +493,7 @@ mod tests {
         add(&mut e, "n1", "a", "x");
         e.panes.insert("%1".into(), "n1".into());
         let (tx, mut rx) = mpsc::channel(64);
-        e.clients.insert(7, Client { tx, watch: None });
+        e.clients.insert(7, Client { tx, watch: None, front: false });
         let out = |e: &mut Engine, s: &str| e.on_tmux(TEv::Output { pane: "%1".into(), data: s.as_bytes().to_vec() });
         out(&mut e, "\x1b[5;1H> hello");
         assert!(e.unshown.is_none(), "nobody has it open: nothing is owed to anyone");

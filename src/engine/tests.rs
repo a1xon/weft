@@ -58,8 +58,8 @@ pub(super) fn engine() -> Engine {
         url: "http://127.0.0.1:1".into(),
         token: "t".into(),
     };
-    // no unit test asks a real CLI to name a card or read a report
-    let mut e = Engine::new(boot, Config { titles: false, asks: false, ..Config::default() }, tx, None);
+    // no unit test asks a real CLI to name a card or read a report, or notifies anyone
+    let mut e = Engine::new(boot, Config { titles: false, asks: false, notify: String::new(), ..Config::default() }, tx, None);
     // unit tests write only into a scratch folder
     e.flow_path = scratch.join("flow.json");
     e
@@ -734,7 +734,7 @@ async fn a_fresh_agent_takes_over_with_a_note_written_by_the_old_one() {
     }
     e.settle("a", true, "goal: ui. files: ui.rs. open: tests".into());
     assert_eq!(e.rt["a"].output.as_deref(), Some("first result"));
-    assert_eq!(e.rt[&b].hand.phase, HandPhase::None, "the note is in; the facts are being gathered");
+    assert_eq!(e.rt[&b].hand.phase, HandPhase::Facts, "the note is in; the facts are being gathered");
     // the facts arrive: the new agent gets the document and starts
     e.on_hand(&b, "a", Some("goal: ui. files: ui.rs. open: tests".into()), "branch: main\nworking tree: clean".into());
     let item = &e.rt[&b].queue[0];
@@ -771,7 +771,7 @@ async fn a_busy_agent_finishes_its_step_before_it_is_asked_for_a_note() {
     // "don't wait" stops asking and goes with what is on disk
     e.cmd(None, Cmd::Fire { id: b.clone() });
     assert!(e.rt["a"].queue.is_empty());
-    assert_eq!(e.rt[&b].hand.phase, HandPhase::None);
+    assert_eq!(e.rt[&b].hand.phase, HandPhase::Facts);
 }
 
 #[tokio::test]
@@ -781,7 +781,7 @@ async fn without_a_running_old_agent_the_takeover_goes_ahead_on_facts_alone() {
     e.rt.get_mut("a").unwrap().output = Some("it half works".into());
     let r = e.cmd(None, Cmd::Takeover { from: "a".into(), node: json!({}), text: "finish it".into() });
     let b = r["id"].as_str().unwrap().to_string();
-    assert_eq!(e.rt[&b].hand.phase, HandPhase::None);
+    assert_eq!(e.rt[&b].hand.phase, HandPhase::Facts);
     e.on_hand(&b, "a", None, "branch: x".into());
     let t = &e.rt[&b].queue[0].text;
     assert!(t.contains("No handover note") && t.contains("it half works") && t.contains("finish it"), "{t}");
@@ -866,7 +866,7 @@ async fn a_watch_with_a_command_runs_it_itself_while_the_agent_works() {
         url: "http://127.0.0.1:1".into(),
         token: "t".into(),
     };
-    let mut e = Engine::new(boot, Config { titles: false, asks: false, ..Config::default() }, tx, None);
+    let mut e = Engine::new(boot, Config { titles: false, asks: false, notify: String::new(), ..Config::default() }, tx, None);
     e.flow_path = scratch.join("flow.json");
     alive_agent(&mut e, "a", "build ui");
     e.cmd(
@@ -994,6 +994,7 @@ fn agents_run_in_yolo_mode_unless_switched_off() {
         exit_keys: vec![],
         serial: String::new(),
         session_log: String::new(),
+        context: Default::default(),
     };
     assert_eq!(agent_command(&aider, &n, true), "aider --yes");
     // environment assignments in front keep working: no `command` prefix, the flag still goes on
@@ -2807,7 +2808,7 @@ fn a_flow_someone_writes_a_prompt_into_stays_and_its_countdown_stands() {
     let now = now_ms();
     e.active.spans = vec![(now - 20 * 60_000, now + IDLE_MS)];
     let (tx, _rx) = mpsc::channel(64);
-    e.clients.insert(7, Client { tx, watch: None });
+    e.clients.insert(7, Client { tx, watch: None, front: false });
     // fourteen of its fifteen minutes gone: one left when they start to write the queued prompt
     let left = e.filing_map(&e.blocked_map())["n1"].saturating_sub(now);
     assert!(left.abs_diff(60_000) < 1000, "{left}");
@@ -3381,6 +3382,16 @@ fn a_turn_marker_on_a_screen_that_has_not_moved_ends_after_the_hold() {
 }
 
 #[test]
+fn a_rebuilt_screen_knows_whether_a_paste_is_one_block() {
+    let snap = |paste| Snap { text: "> \n".into(), cursor: Some((0, 2)), alt: false, mouse: vec![], paste, rows: 24, cols: 80 };
+    let sent = |paste, stand_in| String::from_utf8(term::paste_payload(snap(paste).screen(stand_in).screen(), "one\ntwo")).unwrap();
+    assert_eq!(sent(Some(true), false), "\x1b[200~one\ntwo\x1b[201~");
+    assert_eq!(sent(Some(false), true), "one\rtwo", "tmux knows better than the stand-in");
+    assert_eq!(sent(None, true), "\x1b[200~one\ntwo\x1b[201~", "an older tmux does not say");
+    assert_eq!(sent(None, false), "one\rtwo");
+}
+
+#[test]
 fn what_tmux_shows_wins_over_a_copy_that_kept_a_stale_marker() {
     let mut e = engine();
     alive_agent(&mut e, "a", "agent");
@@ -3391,7 +3402,7 @@ fn what_tmux_shows_wins_over_a_copy_that_kept_a_stale_marker() {
         let r = e.rt.get_mut("a").unwrap();
         r.armed = true;
         r.painted = true;
-        r.parser.process("all done\r\n\r\n  ⏵⏵ bypass permissions on (shift+tab to cycle) · esc to interrupt".as_bytes());
+        r.parser.process("\x1b[?2004hall done\r\n\r\n  ⏵⏵ bypass permissions on (shift+tab to cycle) · esc to interrupt".as_bytes());
         r.read_screen(cfg.as_ref(), t0);
         assert!(r.turn, "the copy says it is in a turn");
         assert!(!r.needs_check(t0 + Duration::from_secs(5)), "not yet: a turn redraws its clock");
@@ -3405,6 +3416,7 @@ fn what_tmux_shows_wins_over_a_copy_that_kept_a_stale_marker() {
         cursor: Some((0, 0)),
         alt: false,
         mouse: vec![],
+        paste: None,
         rows: 24,
         cols: 80,
     };
@@ -3412,6 +3424,7 @@ fn what_tmux_shows_wins_over_a_copy_that_kept_a_stale_marker() {
     let r = &e.rt["a"];
     assert!(!r.turn);
     assert!(!r.parser.screen().contents().contains("esc to interrupt"));
+    assert!(r.parser.screen().bracketed_paste(), "a message of several lines still goes in as one");
     assert!(!r.needs_check(t0 + Duration::from_secs(99)));
     // a snapshot that is the same as the copy changes nothing
     let before = e.rt["a"].hash;
@@ -3420,6 +3433,7 @@ fn what_tmux_shows_wins_over_a_copy_that_kept_a_stale_marker() {
         cursor: Some((0, 0)),
         alt: false,
         mouse: vec![],
+        paste: None,
         rows: 24,
         cols: 80,
     };

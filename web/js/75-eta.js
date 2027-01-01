@@ -94,12 +94,13 @@ function limitItems(id) {
 }
 /* ping: a notification when a watched agent is done or needs you (in the tab's title too, until you
    come back to it: then the title is the board's again) */
-let titleBeforePing = null;
 function notifyPing(n, r) {
   const what = { done: 'is done', failed: 'failed', attention: 'needs you', blocked: 'is blocked' }[r.status];
   if (!what) return;
   const said = (r.out || '').replace(/\s+/g, ' ').trim(), body = r.out_read ? said.slice(-140) : said.slice(0, 140);
   let shown = false;
+  // (that a card needs you is told by the daemon, whether it is watched or not: notices.rs)
+  if (r.status === 'attention' && S.cfg.notify) return;
   if ('Notification' in window && Notification.permission === 'granted') {
     try {
       const nt = new Notification(`${n.name} ${what}`, { body, tag: 'weft-' + n.id });
@@ -109,12 +110,7 @@ function notifyPing(n, r) {
   }
   if (!shown) toast(r.status === 'done' ? 'ok' : 'warn', `${n.name} ${what}`, { ms: 9000 });
   if (!document.hasFocus()) {
-    if (titleBeforePing == null) titleBeforePing = document.title;
-    document.title = `● ${n.name} ${what} – weft`;
+    titlePing = `● ${n.name} ${what}`; drawTitle();
   }
 }
-addEventListener('focus', () => {
-  // (a title set since, a renamed board or "weft stopped", stays)
-  if (titleBeforePing != null && document.title.startsWith('● ')) document.title = titleBeforePing;
-  titleBeforePing = null;
-});
+addEventListener('focus', () => { titlePing = ''; drawTitle(); });

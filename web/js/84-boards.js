@@ -18,7 +18,7 @@ function onBoards(list) {
 function onBoardName(name) {
   if (!S.project || !name || S.project.name === name) return;
   S.project.name = name;
-  document.title = `${name} – weft`;
+  drawTitle();
   renderBoardChip();
 }
 /* `weft` was started in a folder inside this board's: new agents start there */
@@ -63,11 +63,26 @@ const newBoardBtn = () => h('button', { class: 'bdrow bdnew', title: 'a board of
 /* the launch pad: the boards above the folder (only the way to a new one while there is just one) */
 const padBoardsEl = h('div', { class: 'pboards' });
 function padBoards() { drawPadBoards(); return padBoardsEl; }
+/* the pad is there for the prompt: it lists this board, the ones with agents and the last you were on, a
+   handful, and folds the others into a line (B has them all) */
+const PAD_FEW = 5, PAD_MOST = 8;
+function padSplit() {
+  const live = b => b.me || (b.up && (b.agents || b.needs || b.working)), shown = new Set(BD.list.filter(live).slice(0, PAD_MOST));
+  for (const b of BD.list) if (shown.size < PAD_FEW) shown.add(b);
+  const rest = BD.list.filter(b => !shown.has(b));
+  return rest.length > 1 ? [BD.list.filter(b => shown.has(b)), rest] : [BD.list, []];
+}
 function drawPadBoards() {
   padBoardsEl.hidden = !BD.on;
-  const many = BD.list.length > 1;
-  padBoardsEl.classList.toggle('one', !many);
-  padBoardsEl.replaceChildren(...(many ? BD.list.map(b => boardRow(b)) : []), newBoardBtn());
+  const more = BD.list.length > 1, [few, rest] = padSplit(), all = !!BD.all && rest.length > 0;
+  const had = document.activeElement && padBoardsEl.contains(document.activeElement) && document.activeElement.classList.contains('bdmore');
+  padBoardsEl.classList.toggle('one', !more);
+  padBoardsEl.classList.toggle('all', all);
+  const fold = rest.length ? h('button', { class: 'bdrow bdmore', 'aria-expanded': String(!!all), title: all ? '' : rest.map(boardLabel).join(', '),
+    onclick: () => { BD.all = !BD.all; drawPadBoards(); } },
+  h('span', { class: 'bdd' }, all ? '\u2212' : '\u22ef'), h('span', { class: 'bdn' }, all ? 'fewer' : `${rest.length} more boards`)) : null;
+  padBoardsEl.replaceChildren(...nn([...(more ? (all ? BD.list : few).map(b => boardRow(b)) : []), fold, newBoardBtn()]));
+  if (had && fold) fold.focus();
 }
 
 /* the top bar: the board's name, its folder, and a badge when another board needs you */

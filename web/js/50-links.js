@@ -40,30 +40,32 @@ function renderTicker() {
   const work = c.busy + c.starting;
   const chips = nn([
     work ? h('span', { class: 'tk am wk', title: 'show the next card that is working', onclick: nextWorking }, h('b', {}, work), ' working') : null,
-    c.waiting ? h('span', { class: 'tk' }, h('b', {}, c.waiting), ' waiting') : null,
-    c.attention ? h('span', { class: 'tk vi', title: 'jump to what needs you', onclick: () => {
-      const id = [...S.rt.entries()].find(([, r]) => r.status === 'attention')?.[0];
-      if (id) showPlea(id); } }, h('b', {}, c.attention), ' needs you') : null,
+    c.waiting ? h('span', { class: 'tk', title: 'waiting for the cards before them' }, h('b', {}, c.waiting), h('span', { class: 'tn' }, ' waiting')) : null,
+    c.attention ? h('span', { class: 'tk vi', title: c.attention > 1 ? 'show the next card that needs you' : 'show the card that needs you', onclick: nextNeedy },
+      h('b', {}, c.attention), c.attention > 1 ? ' need you' : ' needs you') : null,
     c.blocked ? h('span', { class: 'tk rd' }, h('b', {}, c.blocked), ' blocked') : null,
     c.failed ? failedChip(c.failed) : null,
     readyChip(),
-    c.done ? h('span', { class: 'tk gr' }, h('b', {}, c.done), ' done') : null,
+    c.done ? h('span', { class: 'tk gr', title: 'done' }, h('b', {}, c.done), h('span', { class: 'tn' }, ' done')) : null,
   ]);
   // (it is asked after every update of a working card: the top bar is drawn again only when a chip changed)
   const tick = $('#tick'), key = chips.map(x => x.outerHTML).join('');
   if (tick._key === key) return;
   tick._key = key;
   tick.replaceChildren(...chips);
+  drawTitle();
+  fitTop();
 }
-/* the "working" chip steps through the working cards, in reading order (top to bottom, left to right) */
-let lastWorking = null;
-function nextWorking() {
-  const ids = [...S.rt.entries()].filter(([id, r]) => ['busy', 'starting'].includes(r.status) && S.nodes.has(id) && kindOf(S.nodes.get(id)) !== 'note')
+/* the "working" and "needs you" chips step through their cards, in reading order (top to bottom, left to right) */
+const lastShown = {};
+function stepThrough(key, statuses, show) {
+  const ids = [...S.rt.entries()].filter(([id, r]) => statuses.includes(r.status) && S.nodes.has(id) && kindOf(S.nodes.get(id)) !== 'note')
     .map(([id]) => S.nodes.get(id)).sort((a, b) => a.y - b.y || a.x - b.x).map(n => n.id);
   if (!ids.length) return;
-  const id = ids[(ids.indexOf(lastWorking) + 1) % ids.length];
-  lastWorking = id; select([id]); centerOn(id);
+  show(lastShown[key] = ids[(ids.indexOf(lastShown[key]) + 1) % ids.length]);
 }
+const nextWorking = () => stepThrough('work', ['busy', 'starting'], id => { select([id]); centerOn(id); });
+const nextNeedy = () => stepThrough('needs', ['attention'], showPlea);
 setInterval(() => {
   if (document.hidden) return;
   for (const [id, n] of S.nodes) {

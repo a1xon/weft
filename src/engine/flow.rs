@@ -684,13 +684,10 @@ impl Engine {
         self.flow_changed();
         // a hand-off that was drawn on the canvas starts here: the agent it takes over from
         // is asked for its note, then this one begins
-        let handoff =
-            self.node(&id).filter(|n| n.kind() == Kind::Agent && !n.takeover.is_empty()).map(|n| n.takeover.clone()).filter(|f| {
-                self.rt.get(&id).is_some_and(|r| r.runs == 0 && r.hand.from.is_none() && r.queue.is_empty()) && self.node(f).is_some()
-            });
-        if let Some(from) = handoff {
+        if let Some(from) = self.handoff_due(&id) {
             let from = self.resolve_host(&from);
-            let cwd = self.live_worktree(&from).map(str::to_string);
+            // the same files: the old agent's worktree, else the folder it works in
+            let cwd = self.live_worktree(&from).map(str::to_string).or_else(|| self.node(&from).map(|n| n.cwd.clone()).filter(|c| !c.trim().is_empty()));
             if let Some(n) = self.flow.nodes.iter_mut().find(|n| n.id == id) {
                 if n.prompt.trim().is_empty() {
                     n.prompt = "Continue the work: finish what is still open, verify it, then report.".into();
@@ -742,11 +739,10 @@ impl Engine {
         }
         if let Some((from, phase)) = self.rt.get(&id).and_then(|r| r.hand.from.clone().map(|f| (f, r.hand.phase))) {
             if phase != HandPhase::None {
-                // stop waiting for the old agent's note: go with what is on disk
-                if let Some(a) = self.rt.get_mut(&from) {
-                    a.forget_requests_from(&id);
+                // stop waiting for the old agent's note (unless it is in and the new one about to start)
+                if phase != HandPhase::Facts {
+                    self.takeover_without(&id, &from);
                 }
-                self.takeover_compose(&id, None);
                 return json!({"ok": true});
             }
         }

@@ -492,6 +492,10 @@ pub enum Cmd {
     },
     /// Someone is at the canvas (a browser says so while they use it): the archive clock runs.
     Here {},
+    /// This page came in front of the person, or is no longer (notices.rs).
+    Front {
+        on: bool,
+    },
     /// Someone writes a prompt into these cards (a follow-up, a queued prompt; none: they stopped): their
     /// flows do not go to the archive meanwhile, and their countdowns stand.
     Writing {
@@ -654,6 +658,7 @@ impl Engine {
             Cmd::ArchiveGet { group } => self.cmd_archive_get(group),
             Cmd::ArchiveDel { group } => self.cmd_archive_del(group),
             Cmd::Here {} => json!({"ok": true}),
+            Cmd::Front { on } => self.cmd_front(client, on),
             Cmd::Writing { ids } => self.cmd_writing(client, ids),
             Cmd::ArchiveHold { on } => self.cmd_archive_hold(on),
             Cmd::Collect { site, cwd, add, undo, done } => self.cmd_collect(site, cwd, add, undo, done),

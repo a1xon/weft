@@ -2,6 +2,7 @@
 #bQuit{padding:0 8px}
 #bQuit:hover:not(:disabled){border-color:var(--rd);color:var(--rd);box-shadow:0 0 14px rgba(255,92,122,.18)}
 #modal .win.quit{width:min(470px,100%);height:auto}
+#modal .win.quit .mh h2{flex:1;min-width:0}
 #modal .qb{padding:4px 22px 20px;display:flex;flex-direction:column;gap:10px;color:var(--i1)}
 #modal .qb p{margin:0}
 #modal .qb .who{color:var(--i0)}

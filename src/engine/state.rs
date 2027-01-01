@@ -469,9 +469,17 @@ pub(super) struct Rt {
     pub(super) out_sure: bool,
     /// the log of its session, found by its prompt (an agent whose session has no known id yet)
     pub(super) log: Option<PathBuf>,
+    /// how full its conversation is, when that was last looked at, and whether it has to be again (context.rs)
+    pub(super) ctx: Option<context::Context>,
+    pub(super) ctx_at: Option<Instant>,
+    pub(super) ctx_due: bool,
+    /// when its last prompt went in (ms)
+    pub(super) step_at: u64,
     pub(super) queue: VecDeque<QItem>,
     pub(super) cur: Option<Step>,
     pub(super) steps: Vec<StepRec>,
+    /// what the person asked it in so many words, oldest first, the last few (`prompted`)
+    pub(super) prompts: Vec<String>,
     pub(super) asked: String,
     pub(super) inputs: Vec<(String, Input)>,
     /// what its last trigger took, while that is not taken up yet: the prompt waiting in the queue
@@ -672,13 +680,15 @@ pub(super) enum FeedState {
     Steered,
 }
 
-/// Where a takeover stands: waiting for the old agent to finish its step, or for its note.
+/// Where a takeover stands: waiting for the old agent to finish its step, for its note, or (a
+/// moment) for what git says about the folder.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(super) enum HandPhase {
     #[default]
     None,
     Settle,
     Asking,
+    Facts,
 }
 
 /// Where a gate is in its round: idle, waiting on an agent, running a command, or waiting for you.
@@ -853,9 +863,14 @@ impl Rt {
             out_read: false,
             out_sure: false,
             log: None,
+            ctx: None,
+            ctx_at: None,
+            ctx_due: true,
+            step_at: 0,
             queue: VecDeque::new(),
             cur: None,
             steps: Vec::new(),
+            prompts: Vec::new(),
             asked: String::new(),
             inputs: Vec::new(),
             unstarted: None,
@@ -890,8 +905,16 @@ impl Rt {
             self.checks.eta = None;
         }
         self.status = s;
+        self.ctx_due = true;
         self.since = now_ms();
         self.ui = true;
+    }
+
+    /// The person asked it this (kept for an agent that takes its work over).
+    pub(super) fn prompted(&mut self, text: &str) {
+        self.prompts.push(head_chars(text.trim(), PROMPT_KEPT));
+        let n = self.prompts.len().saturating_sub(PROMPTS_KEPT);
+        self.prompts.drain(..n);
     }
 
     /// What survives a restart.
@@ -924,6 +947,7 @@ impl Rt {
             twin_due: self.twin_due,
             queue: self.queue.iter().cloned().collect(),
             steps: self.steps.clone(),
+            prompts: self.prompts.clone(),
             asked: self.asked.clone(),
             cause: self.cause,
             unsent: self.unsent.clone(),
@@ -983,6 +1007,7 @@ impl Rt {
         self.twin_due = s.twin_due;
         self.queue = s.queue.into();
         self.steps = s.steps;
+        self.prompts = s.prompts;
         self.asked = s.asked;
         self.cause = s.cause;
         self.unsent = s.unsent;
@@ -1243,6 +1268,7 @@ impl Rt {
         self.ok = None;
         self.output = None;
         self.steps.clear();
+        self.prompts.clear();
         self.asked.clear();
         self.unsent.clear();
         self.cause = Cause::Flow;
@@ -1252,6 +1278,10 @@ impl Rt {
         self.ui = true;
     }
 }
+
+/// So many of the person's prompts are kept per agent, and so much of each.
+const PROMPTS_KEPT: usize = 12;
+pub(super) const PROMPT_KEPT: usize = 2_000;
 
 /// How long a process that has drawn nothing is waited for before it counts as started.
 const START_PATIENCE: Duration = Duration::from_secs(8);
@@ -1327,6 +1357,8 @@ pub(super) struct Saved {
     #[serde(default)]
     pub(super) steps: Vec<StepRec>,
     #[serde(default)]
+    pub(super) prompts: Vec<String>,
+    #[serde(default)]
     pub(super) asked: String,
     #[serde(default)]
     pub(super) cause: Cause,
@@ -1393,5 +1425,7 @@ pub(super) struct Watch {
 
 pub(super) struct Client {
     pub(super) tx: mpsc::Sender<String>,
+    /// its page is in front of the person (it has the keyboard)
+    pub(super) front: bool,
     pub(super) watch: Option<Watch>,
 }

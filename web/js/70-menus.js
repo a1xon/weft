@@ -39,7 +39,7 @@ function canvasMenu(x, y) {
     { cap: 'place here' },
     ...typeItems(k => spawnHere(k, at[0], at[1])),
     { sep: true },
-    { label: 'run flow', run: () => send('run') },
+    { label: 'run flow\u2026', hint: 'every card again', run: runFlow },
     { label: 'tidy up', hint: 't', run: tidy },
     { label: 'fit everything', hint: 'f', run: fit },
     { label: 'library', hint: 'networks, prompts', run: () => openLibrary() },

@@ -76,6 +76,7 @@ function renderOmni() {
   }
   // the same keys as on the launch pad (enter, shift+enter, tab, /), plus the ones a running agent adds
   let hint, ph, label;
+  const pct = canHand ? ctxPct(S.rt.get(single.id)) : null, near = pct >= CTX_NEAR ? pct : 0;
   if (handing) {
     ph = 'what should the new agent do? it takes over this work';
     hint = [['ctrl+enter', 'hand over'], ['enter', 'new line'], ['tab', 'continue instead']]; label = 'hand over';
@@ -89,7 +90,7 @@ function renderOmni() {
     const busy = ids.some(i => { const n = hostOf(S.nodes.get(i)), r = n && S.rt.get(n.id); return !!(r && (r.status === 'busy' || r.status === 'starting')); });
     const who = single ? single.name : 'the agents';
     ph = busy ? (single && single.agent === 'sh' ? 'queue a command…' : `${who} is working: a prompt typed here waits as its own card after it…`) : `message ${who}…`;
-    hint = [['ctrl+enter', busy ? 'queue' : 'send'], ['alt+enter', 'steer now'], ['enter', 'new line'], ...(canHand ? [['tab', 'hand over']] : [])];
+    hint = [['ctrl+enter', busy ? 'queue' : 'send'], ['alt+enter', 'steer now'], ['enter', 'new line'], ...(canHand ? [['tab', near ? `hand over: its context is ${near}% full` : 'hand over']] : [])];
     label = busy ? 'queue' : 'send';
   }
   // the standard addenda belong to the agent that is about to be made
@@ -97,7 +98,7 @@ function renderOmni() {
   const addKey = addenda ? JSON.stringify([S.lib.filter(x => x.kind === 'addendum').map(x => [x.id, x.title, addendumOn(x)]), !!pad.ed, S.lib.filter(x => x.kind === 'prompt').length]) : '';
   // only touch the DOM when something visible changed, and never steal focus from a user who is typing
   markAim();
-  const key = [ids.join(','), single ? single.name : '', ph, label, S.lastAgent, S.omniMode, ckey, agents.map(x => x[0]).join(','), addKey, S.usageV].join('|');
+  const key = [ids.join(','), single ? single.name : '', ph, label, S.lastAgent, S.omniMode, ckey, agents.map(x => x[0]).join(','), addKey, S.usageV, near].join('|');
   if (key === omni._key) return;
   omni._key = key;
   if (!addenda && !pad.open) pad.ed = null;   // an addendum being written has no room in this mode
@@ -216,13 +217,13 @@ const paletteOpen = () => !!(menuEl && menuEl.dataset.pal);
 function closePalette() { if (paletteOpen()) { closeMenu(); return true; } return false; }
 function commands() {
   return [
-    { label: 'run flow', hint: 'reset and run', run: () => send('run') },
+    { label: 'run flow', hint: 'reset and run', run: runFlow },
     { label: 'tidy', hint: 'line the cards up', run: tidy },
     { label: 'fit', hint: 'f', run: fit },
     { label: 'library', hint: 'networks, prompts and addenda', run: () => openLibrary() },
     ...allNets().map(n => ({ label: 'network: ' + n.title, hint: 'place it', run: () => dropNet(n, null) })),
-    { label: 'reset', hint: 'clear progress', run: () => send('reset') },
-    { label: 'stop all agents', run: () => { for (const [id, r] of S.rt) if (r.alive) send('stop', { id }); } },
+    { label: 'reset', hint: 'clear progress', run: resetFlow },
+    { label: 'stop all agents', run: stopAll },
     { label: 'undo', hint: 'ctrl+z', run: undo },
     { label: 'quit', hint: 'q', run: quitWeft },
     ...TYPES.map(t => ({ label: 'new ' + t.label, hint: t.hint, run: () => { const c = toWorld(innerWidth / 2 - NW / 2, innerHeight / 2 - NH); spawnHere(t.k, c.x, c.y); } })),

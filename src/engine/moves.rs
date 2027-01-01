@@ -311,6 +311,7 @@ impl Engine {
             }
             return;
         }
+        let pastes = self.node(&id).is_some_and(Node::pastes);
         let Some(rt) = self.rt.get_mut(&id) else { return };
         rt.spawning = false;
         rt.ui = true;
@@ -322,7 +323,7 @@ impl Engine {
             }
             return;
         };
-        rt.parser = snap.screen();
+        rt.parser = snap.screen(pastes);
         rt.pane = Some(w.pane.clone());
         rt.win = Some(w.win.clone());
         rt.alive = !dead;

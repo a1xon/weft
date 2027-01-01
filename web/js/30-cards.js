@@ -37,6 +37,8 @@ function mkNode(n) {
   el.lens = h('div', { class: 'lens' }, el.lA, el.lL);
   el.body = h('div', { class: 'body' }, el.ans, el.live, el.lens);
   el.stx = h('span', { class: 'stx' });
+  el.ctx = h('button', { class: 'ctx', hidden: true });
+  el.ctx.addEventListener('click', e => { e.stopPropagation(); select([n.id]); openNext(n.id, 'hand'); });
   el.q = h('button', { class: 'qchip', hidden: true, title: 'queued prompts: select the agent to manage them' });
   el.bRun = h('button', { class: 'ib', html: ICON.play });
   el.bStop = h('button', { class: 'ib', title: 'stop this agent', html: ICON.stop });
@@ -54,7 +56,7 @@ function mkNode(n) {
     h('div', { class: 'node chamf' },
       // floats first: the name's text flows around them (right floats: first one is the rightmost)
       h('div', { class: 'hd' }, el.st, el.gear, el.kanban, el.ag, el.fd, el.nm), el.ask, el.body,
-      h('div', { class: 'ft' }, el.stx, el.q, el.bGo, el.bChg, el.bNo, el.bArm, el.bShip, el.bRun, el.bStop, el.bOpen)),
+      h('div', { class: 'ft' }, el.stx, el.ctx, el.q, el.bGo, el.bChg, el.bNo, el.bArm, el.bShip, el.bRun, el.bStop, el.bOpen)),
     el.pin, el.pout, el.ptalk, el.grip);
   nodeEls.set(n.id, el);
   const id = n.id;
@@ -277,8 +279,10 @@ function resLines(text) {
   }
   return out;
 }
+/* how long ago: "1396h51m" says nothing, "58d" does (the hours with it while they still matter) */
 const age = ms => {
-  const s = Math.max(0, Math.round((Date.now() - ms) / 1000));
+  const s = Math.max(0, Math.round((Date.now() - ms) / 1000)), d = Math.floor(s / 86400);
+  if (d) return d < 3 ? `${d}d${Math.floor(s % 86400 / 3600)}h` : `${d}d`;
   return s < 60 ? `${s}s` : s < 3600 ? `${Math.floor(s / 60)}m${String(s % 60).padStart(2, '0')}s` : `${Math.floor(s / 3600)}h${Math.floor(s % 3600 / 60)}m`;
 };
 const clock = ms => { const s = Math.max(0, Math.round((Date.now() - ms) / 1000)); return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`; };
@@ -334,6 +338,7 @@ function statusText(n, r) {
   if (r.limit) return limitText(r.limit);
   if (r.bg && st === 'busy') return `waiting on background work \u00b7 ${clock(r.since)}`;
   if (r.reading && st === 'busy') return 'reading its report for questions\u2026';
+  if (r.hand_phase === 'facts') return 'taking over \u00b7 starting\u2026';
   if (r.hand_wait) return r.hand_phase === 'asking' ? `taking over \u00b7 ${r.hand_wait} is writing the note` : `taking over \u00b7 waiting for ${r.hand_wait} to finish`;
   // weft types nothing into its box while you write there: what is queued goes in after you send it (or clear it)
   if (r.held_typing) return `holds ${r.queue.length} queued \u00b7 you are typing in its terminal`;
@@ -512,6 +517,7 @@ function renderNode(id) {
 
   // footer controls by kind and state
   const q = r && r.queue ? r.queue.length : 0;
+  drawContext(el.ctx, r, CTX_CARD);
   el.q.hidden = q === 0 || k !== 'agent';
   el.q.textContent = `+${q} queued`;
   const alive = r && (r.alive || st === 'starting');

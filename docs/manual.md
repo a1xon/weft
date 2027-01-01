@@ -79,6 +79,7 @@ Every card is one agent (one tmux window). What you can do, without a menu:
 | click a step in a card's *steps* bar | what that step changed, as a diff; **undo this step** or **rewind to before it** puts its files back (below) |
 | marquee or shift-click, then `G` | gather several results into one agent |
 | right-click anything | what it can do |
+| **run flow** (top bar), *reset flow progress*, *stop all agents* (`···`, `/`) | every card again from the start · the cards forget what they did · all terminals close. Each asks first when something would be lost, and names it: how many results, who is in the middle of work |
 | click **N failed** in the top bar | a fresh agent finds out why, fixes the cause and runs the failed cards again (below) |
 | drag finished cards onto the **archive** (bottom left) | they are filed: off the canvas, their terminals end, their results kept (below) |
 | look at the **git tree** (bottom right) | the commits of the branch where you are, live; its name picks another branch, a click on a commit shows its files (below) |
@@ -184,10 +185,26 @@ A new LLM session is not free: it must re-read everything. So the choice is expl
   immediately. The queue panel shows what an agent has queued inside (prompts from the flow) and
   reorders, removes and promotes.
 * **Hand over** asks the old agent for a note (goal, state, open items, gotchas) because it knows
-  best, then starts the new one with: your instruction, the original task, that note, and what
-  git says (branch, uncommitted files, latest commits). The new agent works in the old one's
-  worktree. A busy agent finishes its step first (the new card's ▶ means *don't wait*). A dotted
-  baton line ties the two cards; nothing fires along it.
+  best, and tells it what the new one will be asked to do. Then the new one starts with: your
+  instruction, the original task (and the one before, when the work was handed on already), what you
+  asked the old agent after that, its note, and what git says: branch, latest commits, and the
+  uncommitted files, told apart into the old agent's (the new one's from now on), those of other
+  agents in the folder (to be left alone) and those no agent made. It works in the old one's folder
+  or worktree. What you type into the new card while it waits joins its instruction.
+  * A busy agent finishes its step first (the new card's ▶ means *don't wait*). One that *needs you*
+    is not waited for: handing over is the answer, and it writes its note at once.
+  * An agent that cannot write a note (stopped, its window closed, at its usage limit) is not waited
+    for either: the new one starts with what it last said and what is on disk. One that rests is
+    woken to write it.
+  * A daemon that is replaced meanwhile goes on waiting where the old one was.
+  * A dotted baton line ties the two cards; nothing fires along it.
+* **How full its context is** stands in the terminal's head, and on the card from 50 %: a small ring
+  and a number, amber from 75 %, red from 90 %. Full means that the CLI cuts the conversation down to
+  a summary and details are lost. From 75 % on *then* and the bar suggest to hand over, while the
+  agent still remembers everything; a click on the ring opens that. It is read from the log of the
+  agent's session, so it costs nothing: for claude against the 368k tokens at which Claude Code
+  compacted in practice (`context` per agent in `config.json`: tokens by model, `""` for the rest),
+  for codex against the window its log names, for agy not at all (its log has no token counts).
 * What links hand on is capped (the end of the output, which is where the conclusion is, plus
   the path of the full text), so a long transcript never floods another agent.
 
@@ -247,7 +264,25 @@ agent the link comes from):
   has one) every 20 s while it works and once more when it finishes: files, `+added −removed`.
   Nobody is asked. The grid under the card has the list; click for all of it, type a note to ask
   about or steer a change, ✓ to mark it reviewed.
-* **ping.** A desktop notification (and the tab title) when the agent is done, fails or needs you.
+* **ping.** A desktop notification (and the tab title) when the agent is done or fails. That a card
+  *needs you* is told without it (below).
+
+### A card needs you
+
+A card that asks you something, waits at a dialog in its terminal or holds something for you to look
+at says so wherever you are:
+
+* **In the tab's title:** *(2) shop-api – weft*.
+* **A desktop notification**, after three seconds, when no page of the board is in front (another
+  tab, another program, no page open at all). Each question is told once, several cards in one. The
+  daemon sends it, not the page, so the browser needs no permission; on Linux a click brings weft's
+  window forward (`weft desktop` has to have put it in the dock). `notify` in `config.json` is the
+  command, run with the title in `$WEFT_NOTICE` and the text in `$WEFT_NOTICE_TEXT`: `notify-send`,
+  on macOS `osascript`; `""` turns it off.
+* **In the top bar:** each click on *N need you* shows the next of them, top to bottom, with the
+  cursor in its answer. *N working* goes through the working ones the same way. These counts are
+  never cut off: in a narrow window the folder's path goes first, then labels, then the buttons that
+  are in `···` as well.
 
 ### Talks: agents that coordinate
 
@@ -523,9 +558,10 @@ once, each with its agents (in as many folders as it likes, see above).
 ```
 
 * **The launch pad lists them** above its folder, the board you are on first, then the ones you
-  opened last. The prompt keeps the keyboard, so the board you were on still starts with no click.
+  opened last. Boards with agents are always there; of the others it shows the latest, five in all,
+  and *N more boards* unfolds the rest. The prompt keeps the keyboard, so the board you were on still starts with no click.
   With only one board there is just *+ new board*.
-* **On the canvas**, the board's name in the top bar (or `B`) unfolds the same list under it. When
+* **On the canvas**, the board's name in the top bar (or `B`) unfolds the whole list under it. When
   an agent on another board needs you, a badge next to the name says so (*shop-api needs you*);
   a click takes you there.
 * **A click switches this window** to that board; `Ctrl`+click (or a middle click) opens it in a
@@ -1198,7 +1234,8 @@ leaves the agent alone). Model and reasoning are plain flags appended to the com
 lists what the CLI offers (`id<TAB>label` lines or a JSON catalog). `attention` lists screen
 substrings that mean "a human is needed", `limits` the ones that mean "it stopped at its usage limit"
 (see [Usage limits](#usage-limits); `limit_retry_s` is how often one without a reset time is tried
-again), `errors` the first words of the line a turn that broke off on an API error ends with. `gh` names GitHub's CLI for the [CI check](#checks-gates-and-watches) (default `gh`).
+again), `errors` the first words of the line a turn that broke off on an API error ends with, `context` how
+many tokens it holds before its CLI compacts the conversation, by model (`{"": 368000}`; nothing = no gauge). `gh` names GitHub's CLI for the [CI check](#checks-gates-and-watches) (default `gh`).
 
 **Card names.** A card is named by its own agent's CLI with the smallest model at the lowest
 reasoning: `title_cmd` (claude `-p --model haiku --effort low`, without MCP servers or its own
@@ -1312,6 +1349,8 @@ src/engine/        the single actor that owns all state
     deploy.rs      the deploy step: the folder's deploy command on a checkout of the pushed commit
     git.rs         commit, push and open PR as steps; repo.rs is the git plumbing under them
     handover.rs    a fresh agent takes over another one's work
+    context.rs     how full an agent's context is, from the log of its session
+    notices.rs     a desktop notification for a card that needs you while no page is in front
     fix.rs         what failed, fixed: a stronger agent told what failed, and `weft retry`
     talk.rs        agents that talk: who is told what, `weft tell`, messages held until they can be taken
     archive.rs     finished work filed away (by hand or by itself), kept, brought back

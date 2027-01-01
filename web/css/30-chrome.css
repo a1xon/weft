@@ -1,12 +1,30 @@
 /* ------------------------------------------------------------------ chrome */
 #top{position:fixed;z-index:30;left:0;right:0;top:0;height:42px;display:flex;align-items:center;gap:16px;padding:0 14px;
   background:rgba(4,6,10,.94);border-bottom:1px solid var(--l1)}
-.brand{display:flex;align-items:baseline;gap:12px;min-width:0}
+.brand{display:flex;align-items:baseline;gap:12px;min-width:0;flex:0 1 auto}
+.brand>.word{flex:none}
 .word{font:700 calc(19px*var(--fs))/1 var(--display);letter-spacing:.03em;color:var(--i0)}
 .word i{display:inline-block;width:.5em;height:.82em;margin-left:3px;background:var(--cy);vertical-align:-.04em;animation:caret 1.1s steps(1) infinite}
 @keyframes caret{50%{opacity:0}}
 .proj{font:400 calc(11.5px*var(--fs)) var(--mono);color:var(--i3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:34vw}
-#tick{flex:1;display:flex;gap:6px;justify-content:center;min-width:0;overflow:hidden}
+/* (the chips never shrink: the rest of the bar makes room for them, step by step: fitTop) */
+#tick{flex:1 0 auto;display:flex;gap:6px;justify-content:center}
+#top>.acts{flex:none}
+#top.f1 .bdpath{display:none}
+#top.f2 #bKanban>span{display:none}
+#top.f2 #bKanban{padding:0 6px}
+#top.f2 .live-dot:not(.off){font-size:0;gap:0}
+#top.f3 .netchip>span{display:none}
+#top.f3 .netchip{padding:0 7px}
+#top.f4 :is(#bRun,#bTidy,#bLib){display:none}
+#top.f5 :is(#nets,#etaTop .en){display:none}
+#top.f6 #bNew{font-size:0;gap:0;padding:0 7px}
+#top.f6 #bHold span{display:none}
+#top.f6 #projName b{max-width:12ch}
+#top.f6{gap:8px}
+#top.f7 .tk .tn{display:none}
+#top.f7 #tick{gap:4px}
+#top.f8 .word,#top.f8 .live-dot:not(.off){display:none}
 .tk{font:500 calc(11.5px*var(--fs)) var(--mono);color:var(--i2);padding:2px 9px;border:1px solid var(--l1);white-space:nowrap}
 .tk b{font-weight:600;color:var(--i0)}
 .tk.am{color:var(--am);border-color:rgba(255,180,84,.4)}

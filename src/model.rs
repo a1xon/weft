@@ -356,6 +356,11 @@ impl Node {
         self.deploy.is_some() && self.cmd.trim().is_empty() && (self.agent == "sh" || self.agent.is_empty())
     }
 
+    /// Does its program take a paste as one block? Every agent CLI does, a plain command may not.
+    pub fn pastes(&self) -> bool {
+        self.kind() == Kind::Agent && self.agent != "sh"
+    }
+
     pub fn kind(&self) -> Kind {
         match self.agent.as_str() {
             "note" => Kind::Note,
@@ -591,6 +596,11 @@ pub struct AgentCfg {
     /// read off the screen.
     #[serde(default)]
     pub session_log: String,
+    /// The tokens a conversation holds before the CLI compacts it, by model (part of its name; "" = any
+    /// other): the full mark of the gauge on a card (see engine/context.rs). Codex names its window in
+    /// its log, which goes first. Nothing here and nothing in the log: no gauge.
+    #[serde(default)]
+    pub context: BTreeMap<String, u64>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -640,6 +650,10 @@ pub struct Config {
     pub limit_retry_s: f64,
     /// GitHub's CLI, which a CI check reads the runs of a commit with (`gh run list`, `gh run view`).
     pub gh: String,
+    /// The command (`sh -c`) that tells the person outside the page that a card needs them: the
+    /// title is in `$WEFT_NOTICE`, what the card asks in `$WEFT_NOTICE_TEXT`. Empty = no
+    /// notifications. See engine/notices.rs.
+    pub notify: String,
     /// A "for each" link gives its list to at most this many cards (the one it leads to and its
     /// copies), all at work at the same time; a longer list is shared out among them.
     pub each_max: usize,
@@ -671,8 +685,19 @@ impl Default for Config {
             asks: true,
             limit_retry_s: 1200.0,
             gh: "gh".into(),
+            notify: default_notify().into(),
             each_max: 6,
         }
+    }
+}
+
+/// `desktop-entry` is the app in the dock (`weft desktop`): a click on the notification brings its
+/// window to the front. The text is markup to notify-send: a `<` in a question is not.
+fn default_notify() -> &'static str {
+    if cfg!(target_os = "macos") {
+        r#"osascript -e 'on run a' -e 'display notification (item 2 of a) with title (item 1 of a)' -e 'end run' -- "$WEFT_NOTICE" "$WEFT_NOTICE_TEXT""#
+    } else {
+        r#"notify-send --app-name=weft --icon=weft --hint=string:desktop-entry:weft -- "$WEFT_NOTICE" "$(printf %s "$WEFT_NOTICE_TEXT" | sed 's/&/\&amp;/g;s/</\&lt;/g')""#
     }
 }
 
@@ -785,6 +810,10 @@ fn default_agents() -> BTreeMap<String, AgentCfg> {
         resume_arg: "--resume {}".into(),
         fork_arg: "--resume {} --fork-session".into(),
         session_log: "${CLAUDE_CONFIG_DIR:-~/.claude}/projects/*/{}.jsonl".into(),
+        // far below the models' windows (1M): half of 350 compactions in the logs of December 2026
+        // were at 368k or more, opus and sonnet alike (2.1.353 to 2.1.358); a conversation that had
+        // rested a while was compacted at 226k already
+        context: [(String::new(), 368_000)].into(),
         ..AgentCfg::default()
     };
     m.insert("claude".into(), claude.clone());
@@ -811,6 +840,8 @@ fn default_agents() -> BTreeMap<String, AgentCfg> {
             // no meter: the harness's /usage answers with the Claude plan's limits
             usage_cmd: String::new(),
             serial: "ollama".into(),
+            // what it holds is what ollama is told to give the model: not known here
+            context: BTreeMap::new(),
             ..claude.clone()
         },
     );
@@ -833,6 +864,8 @@ fn default_agents() -> BTreeMap<String, AgentCfg> {
             // no meter: the harness's /usage answers with the Claude plan's limits, which are not
             // this agent's (SubQ has no such command)
             usage_cmd: String::new(),
+            // where the harness compacts for this model is not known
+            context: BTreeMap::new(),
             title_cmd: r#"claude-savant -p "$WEFT_TITLE_REQ" --model subq-savant-latest --effort low --no-session-persistence --tools "" --strict-mcp-config --system-prompt "Do what the request asks, nothing more.""#.into(),
             asks_cmd: r#"claude-savant -p "$WEFT_ASKS_REQ" --model subq-savant-latest --effort high --no-session-persistence --tools "" --strict-mcp-config --system-prompt "Do what the request asks, nothing more.""#.into(),
             ..claude

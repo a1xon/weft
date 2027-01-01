@@ -14,7 +14,6 @@
   color:var(--i1);font:600 calc(11.5px*var(--fs)) var(--display);letter-spacing:.04em;white-space:nowrap;cursor:grab;touch-action:none}
 .netchip:hover{border-color:var(--cy2);color:var(--i0);box-shadow:0 0 14px rgba(92,200,255,.14)}
 .netchip:active{cursor:grabbing}
-@media (max-width:1180px){.netchip span{display:none}.netchip{padding:0 7px}}
 
 /* the outline on the canvas while it is dragged, and while the box asks what it is for (the empty
    canvas's hints step aside for it) */

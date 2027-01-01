@@ -2,11 +2,55 @@
 // Nothing running means nothing to lose, so it just quits. With agents running the question is
 // what happens to them: ending them is the default, because a window left behind is the problem.
 let gone = false, leaving = null;
+/* a question before something that cannot be undone: what is lost, and two buttons. `who` is the line that
+   matters, `note` what else there is to know */
+function askFirst({ title, who, note, yes, run }) {
+  const shut = () => { modal.hidden = true; };
+  const go = h('button', { class: 'btn danger', onclick: () => { shut(); run(); } }, yes);
+  modal.replaceChildren(h('div', { class: 'win quit chamf', role: 'dialog', 'aria-label': title },
+    h('div', { class: 'mh' }, h('h2', {}, title), h('button', { class: 'ib', 'aria-label': 'Close', html: ICON.x, onclick: shut })),
+    h('div', { class: 'qb' }, h('p', { class: 'who' }, who), h('p', { class: 'note' }, note),
+      h('div', { class: 'qa' }, go, h('button', { class: 'btn dim', onclick: shut }, 'cancel')))));
+  modal.onpointerdown = e => { if (e.target === modal) shut(); };
+  closeMenu();
+  modal.hidden = false;
+  go.focus();
+}
+const many = (k, w) => `${k} ${w}${k === 1 ? '' : 's'}`;
+const named = (ns, max = 3) => ns.slice(0, max).map(n => n.name).join(', ') + (ns.length > max ? ` and ${ns.length - max} more` : '');
+/* what clearing the flow's progress would take with it: null when there is nothing */
+function progressLost() {
+  const cards = [...S.nodes.values()].filter(n => kindOf(n) !== 'note').map(n => [n, S.rt.get(n.id)]).filter(([, r]) => r);
+  const results = cards.filter(([, r]) => r.out_n > 0), going = cards.filter(([, r]) => ['busy', 'starting', 'attention'].includes(r.status)).map(([n]) => n);
+  if (!results.length && !going.length && !cards.some(([, r]) => r.runs > 0)) return null;
+  return (results.length ? `${many(results.length, 'result')} ${results.length === 1 ? 'is' : 'are'} cleared from the cards.` : 'The cards forget what they have done.')
+    + (going.length ? ` ${named(going)} ${going.length === 1 ? 'is' : 'are'} in the middle of something.` : '');
+}
+/* the whole flow again, from its first cards */
+function runFlow() {
+  const first = [...S.nodes.values()].filter(n => kindOf(n) === 'agent' && !n.draft && n.agent !== 'step' && (n.prompt || n.cmd) && !incoming(n.id).length);
+  const who = progressLost();
+  if (!who || !first.length) return send('run');   // (nothing to lose; with no card to start, the daemon says so)
+  askFirst({ title: 'run everything again?', who, yes: `clear and run ${many(first.length, 'card')}`, run: () => send('run'),
+    note: `${first.length === 1 ? `${first[0].name} is` : `All ${first.length} cards at the start of a flow are`} sent ${first.length === 1 ? 'its' : 'their'} prompt again. This cannot be undone. To run one card, use its own run button.` });
+}
+function resetFlow() {
+  const who = progressLost();
+  if (!who) return toast('info', 'nothing to reset: no card has run');
+  askFirst({ title: 'reset every card?', who, yes: 'reset', run: () => send('reset'), note: 'The cards, their prompts and links stay. This cannot be undone.' });
+}
+function stopAll() {
+  const live = [...S.nodes.values()].filter(n => (S.rt.get(n.id) || {}).alive);
+  if (!live.length) return toast('info', 'no agent is running');
+  const going = live.filter(n => ['busy', 'starting'].includes(S.rt.get(n.id).status));
+  askFirst({ title: 'stop all agents?', yes: `stop ${many(live.length, 'agent')}`, run: () => { for (const n of live) send('stop', { id: n.id }); },
+    who: going.length ? `${named(going)} ${going.length === 1 ? 'is' : 'are'} working right now.` : 'None of them is working right now.',
+    note: 'Their terminals close. Cards and results stay, and a card you start again goes on where its conversation was.' });
+}
 function quitWeft() {
   const live = [...S.nodes.values()].filter(n => kindOf(n) === 'agent' && (S.rt.get(n.id) || {}).alive);
   const working = live.filter(n => ['busy', 'starting', 'attention'].includes(S.rt.get(n.id).status));
-  const many = (k, w) => k + ' ' + w + (k === 1 ? '' : 's');
-  const names = working.slice(0, 3).map(n => n.name).join(', ') + (working.length > 3 ? ' and ' + (working.length - 3) + ' more' : '');
+  const names = named(working);
   const end = h('button', { class: 'btn danger', onclick: () => leave(true, live.length) }, live.length ? 'end all agents and quit' : 'quit');
   modal.replaceChildren(h('div', { class: 'win quit chamf' },
     h('div', { class: 'mh' }, h('h2', {}, 'quit weft?'), h('button', { class: 'ib', 'aria-label': 'Close', html: ICON.x, onclick: () => { modal.hidden = true; } })),

@@ -24,7 +24,6 @@
 }
 @media (max-width:820px){
   #fly{width:calc(100vw - 20px)}
-  #top .proj,#tick{display:none}
 }
 /* the bar is aimed at the selected cards: the chip says at which (✕ lets go), the cards carry a tag */
 #omni .aimw{display:inline-flex;align-items:stretch;flex:none;min-width:0}

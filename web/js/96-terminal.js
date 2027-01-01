@@ -57,8 +57,9 @@ function openFocus(id) {
     if (S.scroll) send('scroll', { id, offset: 0 });
     else { send('key', { id, k: 'C-End' }); wheelUp = 0; badge.hidden = true; }
   } }, 'jump to latest');
+  const ctx = h('button', { class: 'ctx', hidden: true, onclick: () => { closeFocus(); select([id]); openNext(id, 'hand'); } });
   const win = h('div', { class: 'win chamf' },
-    h('div', { class: 'fh2' }, st, h('span', { class: 'nm' }, n.name), stx,
+    h('div', { class: 'fh2' }, st, h('span', { class: 'nm' }, n.name), stx, ctx,
       h('button', { class: 'btn sm dim edbtn', 'aria-pressed': String(edOpen()), title: 'the scratchpad beside the terminal: what you select lands in it, and a ring on any part of it says what can be done with that part',
         onclick: () => edToggle(!(ED.el && !ED.el.hidden)) }, 'scratchpad'),
       h('button', { class: 'btn sm', title: 'Esc goes to the agent while this is open. Click outside or use this button to leave.', onclick: closeFocus }, 'back to canvas')),
@@ -66,7 +67,7 @@ function openFocus(id) {
   focusEl.replaceChildren(win, edMount(id));
   focusEl.hidden = false; rowEls = []; termCols = 0;
   focusEl.classList.toggle('away', !document.hasFocus());
-  focusEl._refs = { st, stx, badge };
+  focusEl._refs = { st, stx, badge, ctx };
   focusEl.onpointerdown = e => { if (e.target === focusEl) closeFocus(); };
   /* the keyboard stays with the agent: a press on the header or a button does not take it, and a click
      on the text (not a drag that selects some of it) gives it back */
@@ -185,6 +186,7 @@ function updateFocusHead() {
   const st = rt ? rt.status : 'new';
   r.st.innerHTML = ICON[st] || ICON.new; r.st.style.color = 'var(--i2)';
   r.stx.textContent = statusText(n, rt);
+  drawContext(r.ctx, rt, 0);
 }
 /* the terminal is as large as the window allows: by its width, by its height, up to 24px */
 function fitTerm() {

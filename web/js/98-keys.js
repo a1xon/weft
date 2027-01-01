@@ -1,5 +1,5 @@
 /* ------------------------------------------------------------ toolbar and keys */
-$('#bRun').addEventListener('click', () => send('run'));
+$('#bRun').addEventListener('click', runFlow);
 $('#bLib').addEventListener('click', () => openLibrary());
 $('#bTidy').addEventListener('click', tidy);
 $('#bQuit').addEventListener('click', quitWeft);
@@ -8,8 +8,9 @@ $('#bMore').addEventListener('click', e => {
   const r = e.currentTarget.getBoundingClientRect();
   popup([
     { label: 'fit everything', hint: 'f', run: fit },
-    { label: 'reset flow progress', run: () => send('reset') },
-    { label: 'stop all agents', danger: true, run: () => { for (const [id, rr] of S.rt) if (rr.alive) send('stop', { id }); } },
+    ...barLeftOut(),
+    { label: 'reset flow progress\u2026', run: resetFlow },
+    { label: 'stop all agents\u2026', danger: true, run: stopAll },
     { label: 'quit weft\u2026', danger: true, hint: 'q', run: quitWeft },
     { sep: true },
     { label: 'copy tmux attach command', run: () => { const c = `tmux -L ${S.project.sock} attach -t ${S.project.session}`; navigator.clipboard && navigator.clipboard.writeText(c); toast('ok', 'copied: ' + c); } },

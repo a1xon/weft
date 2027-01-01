@@ -315,7 +315,7 @@ const READ_SCROLLED: Duration = Duration::from_secs(20);
         let agent = self.node(&id).map(|n| n.agent.clone()).unwrap_or_default();
         let now = Instant::now();
         let Some(rt) = self.rt.get_mut(&id) else { return };
-        let fresh = snap.screen();
+        let fresh = snap.screen(rt.parser.screen().bracketed_paste());
         if fresh.screen().contents() == rt.parser.screen().contents() {
             return;
         }
@@ -564,15 +564,7 @@ const READ_SCROLLED: Duration = Duration::from_secs(20);
             self.propagate(id, ok, &out);
         }
         // agents that were waiting for this one to finish can have their handover note now
-        let waiting: Vec<String> = self
-            .rt
-            .iter()
-            .filter(|(_, r)| r.hand.phase == HandPhase::Settle && r.hand.from.as_deref() == Some(id))
-            .map(|(i, _)| i.clone())
-            .collect();
-        for w in waiting {
-            self.takeover_ask(&w);
-        }
+        self.tick_takeovers();
         self.touch_downstream(id);
         self.recheck_joins();
     }
@@ -684,6 +676,7 @@ const READ_SCROLLED: Duration = Duration::from_secs(20);
         rt.typing = Some(Typing { turn: rt.turn, ..Typing::new(&item.text, true, rt.parser.screen(), Instant::now()) });
         let before = term::lines(&mut rt.parser);
         rt.cur = Some(Step { at: now_ms(), expect_signal, rule, lone: !consumed, task, answered, earlier, ..Step::new(item.text.clone(), before) });
+        rt.step_at = now_ms();
         rt.issue = None;
         rt.waiting = None;
         rt.limit = None;
@@ -698,6 +691,10 @@ const READ_SCROLLED: Duration = Duration::from_secs(20);
         // put weft's commit request above the result of the person's task.
         if rt.reply_to.is_none() {
             rt.asked = item.shown.clone();
+        }
+        // (what the flow sent is the card's own prompt)
+        if task && item.src != Src::Flow {
+            rt.prompted(&item.shown);
         }
         rt.armed = true;
         rt.finished = false;
@@ -757,7 +754,7 @@ const READ_SCROLLED: Duration = Duration::from_secs(20);
             Some(n) => Some(self.result_of(n.trim(), &[])),
             None => self.node_var(&node, k),
         });
-        if text.trim().is_empty() {
+        if text.trim().is_empty() || self.tell_takeover(&id, &text) {
             return json!({"ok": true});
         }
         let (alive, working, dialog) = {
@@ -797,6 +794,9 @@ const READ_SCROLLED: Duration = Duration::from_secs(20);
         let Some(node) = self.node(&id).cloned() else {
             return json!({"ok": false, "error": "no such node"});
         };
+        if self.tell_takeover(&id, &text) {
+            return json!({"ok": true});
+        }
         let full = self.with_addenda(&node, &text);
         let qid = self.enqueue(&id, full, text, Src::You, front);
         self.start_or_hold(&id);

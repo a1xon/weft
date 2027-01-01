@@ -296,7 +296,7 @@ fn matches(pattern: &str, name: &str) -> bool {
     rest.ends_with(last)
 }
 
-fn newest(pattern: &str, id: &str) -> Option<PathBuf> {
+pub(super) fn newest(pattern: &str, id: &str) -> Option<PathBuf> {
     if pattern.trim().is_empty() || id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
         return None;
     }
@@ -304,18 +304,18 @@ fn newest(pattern: &str, id: &str) -> Option<PathBuf> {
 }
 
 /// When the file was last written (ms since the epoch).
-fn touched(p: &Path) -> u64 {
+pub(super) fn touched(p: &Path) -> u64 {
     let at = std::fs::metadata(p).and_then(|m| m.modified()).ok();
     at.and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_millis() as u64)
 }
 
 /// The items of a log, newest first, back to `since` (ms).
 fn back(log: &Path, since: u64) -> impl Iterator<Item = Item> {
-    Back::open(log).filter_map(|l| entry(&l)).take_while(move |(at, _)| *at == 0 || *at >= since).map(|(_, i)| i)
+    Back::of(log, BACK_MAX).filter_map(|l| entry(&l)).take_while(move |(at, _)| *at == 0 || *at >= since).map(|(_, i)| i)
 }
 
-/// The lines of a file from its last to its first, at most `BACK_MAX` of it.
-struct Back {
+/// The lines of a file from its last to its first, at most so much of it.
+pub(super) struct Back {
     f: Option<File>,
     /// what is not read yet ends here
     at: u64,
@@ -324,10 +324,10 @@ struct Back {
 }
 
 impl Back {
-    fn open(p: &Path) -> Back {
+    pub(super) fn of(p: &Path, left: u64) -> Back {
         let f = File::open(p).ok();
         let at = f.as_ref().and_then(|f| f.metadata().ok()).map_or(0, |m| m.len());
-        Back { f, at, left: BACK_MAX, buf: Vec::new() }
+        Back { f, at, left, buf: Vec::new() }
     }
 }
 
@@ -757,7 +757,7 @@ mod tests {
         let wide = "x".repeat(CHUNK as usize + 77);
         let lines: Vec<String> = (0..9).map(|i| if i % 3 == 0 { format!("{i}{wide}") } else { format!("{i}-short") }).collect();
         std::fs::write(&p, lines.join("\n") + "\n").unwrap();
-        let got: Vec<String> = Back::open(&p).map(|l| String::from_utf8(l).unwrap()).collect();
+        let got: Vec<String> = Back::of(&p, BACK_MAX).map(|l| String::from_utf8(l).unwrap()).collect();
         assert!(got.iter().rev().eq(lines.iter()), "every line once, newest first");
         assert!(matches("rollout-**.jsonl", "rollout-2026-a.jsonl") && !matches("rollout-*.jsonl", "other.jsonl") && !matches("a*b*c", "acb"));
         let _ = std::fs::remove_dir_all(&d);

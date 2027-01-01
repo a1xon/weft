@@ -105,6 +105,14 @@
 .lt:hover{color:var(--i1)}
 .ft{flex:none;display:flex;align-items:center;gap:5px;height:36px;padding:0 10px 2px 12px}
 .stx{flex:1;min-width:0;font:500 calc(11.5px*var(--fs)) var(--mono);color:var(--stc);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* how full its context is: a ring and a number, quiet until it is nearly full */
+.ctx{flex:none;display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 5px;border:1px solid transparent;color:var(--i3);font:500 calc(11px*var(--fs)) var(--mono)}
+.ctx[hidden]{display:none}
+.ctx svg{width:12px;height:12px;stroke:currentColor}
+.ctx circle:first-child{opacity:.3}
+.ctx:hover{color:var(--cy);border-color:var(--l2)}
+.ctx.near{color:var(--am)}
+.ctx.full{color:var(--rd)}
 .nw[data-st=new] .stx,.nw[data-st=ready] .stx,.nw[data-st=draft] .stx{color:var(--i3)}
 .nw[data-kind=note] .stx{color:var(--i3)}
 .qchip{font:600 calc(11px*var(--fs)) var(--mono);color:var(--cy);border:1px solid var(--cy2);padding:0 6px;height:20px;background:rgba(92,200,255,.07)}

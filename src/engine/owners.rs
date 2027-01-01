@@ -51,7 +51,8 @@ pub(super) struct Stint {
 impl Engine {
     /// The work trees to look at (the folders the line above the bar can name, and every one a card
     /// worked in), and who worked in each.
-    fn owner_inputs(&self) -> Vec<(PathBuf, Vec<Worker>)> {
+    /// `said`: with what each of them said in its reports.
+    pub(super) fn owner_inputs(&self, said: bool) -> Vec<(PathBuf, Vec<Worker>)> {
         let mut out: Vec<(PathBuf, Vec<Worker>)> = Vec::new();
         let mut tops: Vec<PathBuf> = self.proj.values().filter_map(|v| v["top"].as_str()).map(PathBuf::from).collect();
         tops.sort();
@@ -91,6 +92,11 @@ impl Engine {
             }
         }
         out.truncate(12);
+        if said {
+            for w in out.iter_mut().flat_map(|(_, ws)| ws.iter_mut()) {
+                w.said = self.rt.get(&w.id).map(said_by).unwrap_or_default();
+            }
+        }
         out
     }
 
@@ -107,7 +113,7 @@ impl Engine {
             return;
         }
         let Ok(handle) = tokio::runtime::Handle::try_current() else { return };
-        let mut inputs = self.owner_inputs();
+        let mut inputs = self.owner_inputs(false);
         let key = inputs_key(&inputs);
         let open = inputs.iter().any(|(_, ws)| ws.iter().any(|w| w.steps.iter().any(|s| s.files.is_none())));
         let due = std::mem::take(&mut self.owners_due);

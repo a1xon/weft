@@ -210,19 +210,12 @@ impl Engine {
     /// sleeper ends, so it never wakes up in the same files, and its links go to the new agent,
     /// which carries the flow on in its place.
     pub(super) fn limit_hand_over(&mut self, to: &str, from: &str) {
-        let mut moved = 0;
-        for e in self.flow.edges.iter_mut().filter(|e| e.from == from && e.to != to) {
-            e.from = to.to_string();
-            moved += 1;
-        }
         if let Some(rt) = self.rt.get_mut(from) {
             rt.limit = None;
             rt.unsent.clear();
         }
         self.cmd_stop(from.to_string());
-        if moved > 0 {
-            self.flow_changed();
-        }
+        self.carry_links(to, from);
     }
 }
 

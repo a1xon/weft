@@ -192,14 +192,15 @@ pub fn all() -> Vec<Board> {
     all_in(&state_dir(), &crate::launch::recent())
 }
 
-/// The list a page shows: this board first, then the others, opened last first.
+/// The list a page shows: this board first, then the others, opened last first. All of them: cut at
+/// twelve, the boards opened longest ago could not be reached any more.
 pub fn listing(me: &Path) -> Vec<Value> {
     let mut list = all();
     if let Some(i) = list.iter().position(|b| b.dir == me) {
         let b = list.remove(i);
         list.insert(0, b);
     }
-    list.iter().take(12).map(|b| b.json(me)).collect()
+    list.iter().map(|b| b.json(me)).collect()
 }
 
 /// The board `weft` started in `dir` opens: the folder's own, else a board whose agents work in it,

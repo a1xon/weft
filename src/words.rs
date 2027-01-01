@@ -508,10 +508,16 @@ If something goes wrong, run `{exe} fail \"<what>\"`.",
 // ------------------------------------------------------------------ handover
 
 /// The old agent is asked for the note a fresh one will start from.
-pub fn handover_request(exe: &str, new_name: &str) -> String {
+/// `task`: what that one is asked to do with it.
+pub fn handover_request(exe: &str, new_name: &str, task: &str) -> String {
+    let asked = if task.trim().is_empty() {
+        String::new()
+    } else {
+        format!("It is asked to do this:\n\n{}\n\n", task.trim().lines().map(|l| format!("> {l}")).collect::<Vec<_>>().join("\n"))
+    };
     format!(
-        "{TAG} Request: another agent (\"{new_name}\") will take over this work from you. It starts fresh and cannot see this conversation. \
-Write a handover note it can act on: plain text, at most 30 lines, covering\n\
+        "{TAG} Request: another agent (\"{new_name}\") will take over this work from you. It starts fresh and cannot see this conversation. {asked}\
+Do not start on that yourself. Write a handover note it can act on: plain text, at most 30 lines, covering\n\
 - goal: what the task is and what \"done\" means\n\
 - state: what you did, which files you changed (paths), what works and what you verified\n\
 - open: what is still missing or broken, in the order you would do it\n\
@@ -1152,7 +1158,7 @@ mod tests {
             git_commit(EXE, "", "main", true, true),
             git_pull_request(EXE, "b", "facts", ""),
             git_rebase(EXE, "b", "origin", "/p"),
-            handover_request(EXE, "next"),
+            handover_request(EXE, "next", "add tests"),
             intro(),
             status_rule(true),
             status_rule(false),
@@ -1194,7 +1200,7 @@ mod tests {
             git_commit(EXE, "", "", false, false),
             git_pull_request(EXE, "b", "f", ""),
             git_rebase(EXE, "b", "o", "/p"),
-            handover_request(EXE, "n"),
+            handover_request(EXE, "n", "add tests"),
         ] {
             assert!(t.contains(&format!("{EXE} done")), "{t}");
             assert!(t.contains(&format!("{EXE} fail")), "{t}");

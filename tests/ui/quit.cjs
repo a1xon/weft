@@ -2,7 +2,7 @@
 const { chromium } = require(process.env.PLAYWRIGHT);
 const { execFileSync, spawnSync } = require('child_process');
 const fs = require('fs');
-const W = process.env.SANDBOX, BIN = process.env.WEFT_UI_BIN, SOCK = 'weft-ui';
+const W = process.env.SANDBOX, BIN = process.env.WEFT_UI_BIN, SOCK = process.env.WEFT_SOCKET || 'weft-ui';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 let fails = 0; const ok = (c, m) => { console.log((c ? 'PASS ' : 'FAIL ') + m); if (!c) fails++; };
 const tmux = (...a) => spawnSync('tmux', ['-L', SOCK, ...a], { encoding: 'utf8' }).stdout || '';
@@ -60,7 +60,7 @@ const windows = () => tmux('list-windows', '-a', '-F', '#{window_name}').split(/
   await p.locator('#modal .qa button', { hasText: 'keep agents running' }).click();
   ok(await waitFor(async () => await p.locator('#bye').isVisible(), 8000), 'a last screen replaces the canvas');
   const bye = (await p.locator('#bye').innerText()).replace(/\s+/g, ' ');
-  ok(/2 agents keep running in tmux/.test(bye) && /weft stop/.test(bye) && /tmux -L weft-ui attach/.test(bye), 'it says what is left and how to look at it or end it: ' + bye.slice(0, 200));
+  ok(/2 agents keep running in tmux/.test(bye) && /weft stop/.test(bye) && bye.includes(`tmux -L ${SOCK} attach`), 'it says what is left and how to look at it or end it: ' + bye.slice(0, 200));
   ok(await p.locator('#banner').isHidden(), 'and it does not pretend to reconnect');
   await sleep(600);
   ok(windows().length === 2, 'both agent windows are still running in tmux (' + windows() + ')');

@@ -58,6 +58,7 @@ function renderNext(text) {
     h('div', { class: 'nh' }, h('span', { class: 'nt' }, `after ${n.name}`), seg_),
     ta,
     h('p', { class: 'nx' }, explain),
+    ...nn([NX.mode === 'then' ? contextNote(r, () => { NX.mode = 'hand'; renderNext(ta.value); }) : null]),
     h('div', { class: 'nf' }, ...nn([pick, h('span', { class: 'sp' }), h('kbd', {}, 'enter'), go])));
   ta.addEventListener('keydown', e => {
     e.stopPropagation();

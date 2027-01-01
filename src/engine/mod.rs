@@ -38,6 +38,7 @@ mod checks;
 mod ci;
 mod collect;
 mod commands;
+mod context;
 mod deploy;
 mod each;
 mod fix;
@@ -59,6 +60,7 @@ mod owners;
 mod reads;
 mod repo;
 mod resume;
+mod notices;
 mod rewind;
 mod run;
 mod said;
@@ -145,6 +147,8 @@ pub enum Ev {
     },
     /// Branch and uncommitted changes of the folders agents work in (the project's first).
     Proj(Vec<(PathBuf, Value)>),
+    /// How full the conversations of these cards are, by their logs (context.rs).
+    Context(Vec<(String, context::Reading)>),
     /// whose the uncommitted files of each work tree are (owners.rs)
     Owners(Vec<(PathBuf, Value)>),
     /// A watch's own command finished (capture or test run).
@@ -252,15 +256,22 @@ pub struct Snap {
     pub alt: bool,
     /// DEC private mouse modes on (1000, 1002, 1003, 1005, 1006)
     pub mouse: Vec<u16>,
+    /// does the program take a paste as one block (DEC 2004)? `None`: this tmux does not say
+    pub paste: Option<bool>,
     pub rows: u16,
     pub cols: u16,
 }
 
 impl Snap {
-    /// A fresh emulated screen that shows exactly what the pane shows.
-    pub(super) fn screen(&self) -> vt100::Parser {
+    /// A fresh emulated screen that shows exactly what the pane shows. `paste` stands in where tmux
+    /// does not say whether the program takes pastes as one block: without that mode every line of a
+    /// message would be a prompt of its own.
+    pub(super) fn screen(&self, paste: bool) -> vt100::Parser {
         let mut modes = if self.alt { vec![1049] } else { vec![] };
         modes.extend(&self.mouse);
+        if self.paste.unwrap_or(paste) {
+            modes.push(2004);
+        }
         term::seed_screen(self.rows, self.cols, SCROLLBACK, &self.text, self.cursor, &modes)
     }
 }
@@ -278,14 +289,17 @@ pub(super) async fn snapshot(t: &Tmux, pane: &str, history: bool) -> Option<Snap
         return None;
     }
     let fmt = "#{cursor_y} #{cursor_x} #{alternate_on} #{pane_height} #{pane_width} \
-               #{mouse_standard_flag} #{mouse_button_flag} #{mouse_all_flag} #{mouse_utf8_flag} #{mouse_sgr_flag}";
+               #{mouse_standard_flag} #{mouse_button_flag} #{mouse_all_flag} #{mouse_utf8_flag} #{mouse_sgr_flag} \
+               #{bracket_paste_flag}";
     let (ok, meta) = tmux::run(&t.sock, &["display-message".into(), "-p".into(), "-t".into(), pane.to_string(), fmt.into()]).await;
     let m: Vec<u16> = meta.split_whitespace().filter_map(|v| v.parse().ok()).collect();
     if !ok || m.len() < 5 || m[3] < 2 || m[4] < 2 {
         return None;
     }
     let mouse = [1000, 1002, 1003, 1005, 1006].into_iter().zip(m.iter().skip(5)).filter(|(_, on)| **on == 1).map(|(mode, _)| mode).collect();
-    Some(Snap { text, cursor: Some((m[0], m[1])), alt: m[2] == 1, mouse, rows: m[3], cols: m[4] })
+    // (a tmux that does not know the flag leaves it empty)
+    let paste = m.get(10).map(|on| *on == 1);
+    Some(Snap { text, cursor: Some((m[0], m[1])), alt: m[2] == 1, mouse, paste, rows: m[3], cols: m[4] })
 }
 
 pub struct Boot {
@@ -354,6 +368,10 @@ pub struct Engine {
     git_locks: HashMap<PathBuf, Arc<tokio::sync::Mutex<()>>>,
     /// when the state file was last written
     last_save: Instant,
+    /// the logs are being read for how full the conversations are (context.rs)
+    context_busy: bool,
+    /// the cards that need the person, and whether they were told (notices.rs)
+    notices: notices::Notices,
     /// finished work filed away (see archive.rs), where it is kept, and when the canvas is next
     /// looked over for work that is due there
     kanban: Result<kanban::Kanban, String>,
@@ -443,6 +461,8 @@ impl Engine {
             usage,
             git_locks: HashMap::new(),
             last_save: Instant::now(),
+            context_busy: false,
+            notices: notices::Notices::new(),
             archive: Archive::load(&archive_path),
             archive_path,
             archive_look: 0,
@@ -526,9 +546,10 @@ impl Engine {
             }
             let (id, pane, win, dead) = (f[0].to_string(), f[1].to_string(), f[2].to_string(), f[3] == "1");
             let snap = snapshot(&t, &pane, true).await;
+            let pastes = self.node(&id).is_some_and(Node::pastes);
             let Some(rt) = self.rt.get_mut(&id) else { continue };
             if let Some(s) = snap {
-                rt.parser = s.screen();
+                rt.parser = s.screen(pastes);
             }
             rt.pane = Some(pane.clone());
             rt.win = Some(win.clone());
@@ -601,12 +622,7 @@ impl Engine {
         ensure_weft_gitignore(&self.boot.dir);
         // the first thing the UI shows is where you are
         self.refresh_project();
-        // a takeover that was waiting for its note when the daemon stopped goes on with what is on disk
-        let pending: Vec<String> =
-            self.rt.iter().filter(|(_, r)| r.hand.from.is_some() && r.hand.phase == HandPhase::None).map(|(i, _)| i.clone()).collect();
-        for id in pending {
-            self.takeover_compose(&id, None);
-        }
+        self.resume_takeovers();
         let timer = |every: Duration| {
             let mut t = tokio::time::interval(every);
             t.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
@@ -712,7 +728,7 @@ impl Engine {
             Ev::Title { id, text, title } => self.on_title(&id, &text, title),
             Ev::Asks { id, ticket, asks } => self.on_asks(&id, ticket, asks),
             Ev::Conn { id, tx } => {
-                self.clients.insert(id, Client { tx, watch: None });
+                self.clients.insert(id, Client { tx, watch: None, front: false });
                 // (nobody looked meanwhile: whose the files are is looked at again)
                 self.owners_due = true;
                 self.worked();
@@ -733,6 +749,7 @@ impl Engine {
             // (a sleeping board's daemon takes a moment to come up)
             Ev::Cmd { cmd: Cmd::BoardOpen { dir, window }, reply, .. } => self.cmd_board_open(dir, window, reply),
             Ev::Boards(list) => self.on_boards(list),
+            Ev::Context(list) => self.on_context(list),
             // (the board the cards go to may have to wake up first)
             Ev::Cmd { cmd: Cmd::CardMove { ids, dir }, reply, .. } => self.cmd_card_move(ids, dir, reply),
             Ev::MoveTo { ids, dir, to, reply, tries } => self.on_move_to(ids, dir, to, reply, tries),
@@ -875,6 +892,9 @@ impl Engine {
         self.tick_talk();
         self.tick_boards();
         self.tick_limits();
+        self.tick_takeovers();
+        self.tick_context();
+        self.tick_notices();
         self.tick_gates();
         let now = Instant::now();
         let alive: Vec<String> = self.rt.iter().filter(|(_, r)| r.alive).map(|(i, _)| i.clone()).collect();

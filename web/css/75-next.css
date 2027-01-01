@@ -7,6 +7,9 @@
 #nextbar textarea:focus{border-color:var(--cy2)}
 #nextbar textarea.nope{animation:nope .22s;border-color:var(--rd)}
 #nextbar .nx{margin:9px 0 0;color:var(--i2);font:calc(11.5px*var(--fs))/1.5 var(--mono)}
+#nextbar .ctxn{color:var(--am)}
+#nextbar .ctxn .lnk{color:var(--cy);text-decoration:underline;text-underline-offset:3px}
+#nextbar .ctxn .lnk:hover{color:var(--i0)}
 #nextbar .nf{display:flex;align-items:center;gap:8px;margin-top:9px;flex-wrap:wrap}
 #nextbar .nf .sp{flex:1}
 #nextbar .nf .seg button{padding:4px 9px;font:500 calc(11.5px*var(--fs)) var(--mono)}

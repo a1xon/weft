@@ -15,6 +15,10 @@ mkdir -p "$SB/cfg/weft" "$SB/state"
 export WEFT_UI_BIN="$BIN"
 # the scratchpad's model on this machine is a fake ollama that editor.cjs serves (never the real one)
 export OLLAMA_HOST=127.0.0.1:11999
+# logs of sessions are looked for here, never in the person's own ~/.claude
+export CLAUDE_CONFIG_DIR="$SB/claude"
+# what would be a desktop notification goes into a file
+printf 'printf "%%s\\n%%s\\n" "$WEFT_NOTICE" "$WEFT_NOTICE_TEXT" >> "%s"\n' "$SB/notices.txt" > "$SB/notify.sh"
 # the agents are simulated; their model lists come from a harmless printf instead of the real CLIs,
 # and their plan usage from files a test writes (each ask is logged: usage.cjs counts them)
 write_cfg() {
@@ -28,14 +32,14 @@ cat > "$SB/cfg/weft/config.json" <<JSON
   "agy":    {"cmd": "python3 $ROOT/examples/sim-agent.py --name agy --think 2.5",
              "models_cmd": "printf 'sim-fast\\tSim Fast\\nsim-deep\\tSim Deep\\n'",
              "usage_cmd": "echo agy >> $SB/usage-asked; cat $SB/usage-agy.txt"} },
-  "titles": false, "asks": false, "gh": "python3 $ROOT/examples/fake-gh.py" }
+  "titles": false, "asks": false, "notify": "sh $SB/notify.sh", "gh": "python3 $ROOT/examples/fake-gh.py" }
 JSON
 }
 fresh() {
   # stop the previous daemon first, or two of them end up sharing one tmux session
   [ -d "$SB/proj" ] && "$BIN" stop "$SB/proj" >/dev/null 2>&1 || true
   sleep 0.5
-  rm -rf "$SB/proj" "$SB/remote.git" "$SB/state/weft" "$SB/web" "$SB"/usage-*; tmux -L weft-ui kill-server 2>/dev/null || true
+  rm -rf "$SB/proj" "$SB/remote.git" "$SB/state/weft" "$SB/web" "$SB"/usage-* "$SB/notices.txt" "$SB/boards" "$SB/claude"; tmux -L weft-ui kill-server 2>/dev/null || true
   cp -r "$SB/web.frozen" "$SB/web"
   write_cfg
   cp -r "$ROOT/examples/textkit" "$SB/proj"
@@ -44,7 +48,7 @@ fresh() {
   "$BIN" open "$SB/proj" --no-open | tail -1 | tr -d ' ' > "$SB/url.txt"
 }
 # dev: `dev` plays the page following edits to its files (src/dev.rs)
-for t in ${TESTS:-story features pad draft folders boards kanban tree repos next watch eta limit usage ci rewind whose bar aim place dial merge rewire each archive chain tidy nets talk marks edit quit peek term result plea fix working joins memory loose editor dev}; do
+for t in ${TESTS:-story features pad draft folders boards kanban tree repos next watch eta limit usage ci rewind whose bar aim place dial handoff front merge rewire each archive chain tidy nets talk marks edit quit peek term result plea fix working joins memory loose editor dev}; do
   echo "== $t"; fresh
   SANDBOX="$SB" node "$HERE/$t.cjs"
 done

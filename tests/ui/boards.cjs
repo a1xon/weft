@@ -84,7 +84,7 @@ const weft = (args, cwd) => cp.execFileSync(BIN, args, { cwd: cwd || W, encoding
   ok(await until(() => p.evaluate(() => location.port).then(x => x === String(record(other).port))), 'a click on the other board switches the window to it');
   await padUp(p);
   ok(await until(async () => /^other/.test((await rows(p))[0] || '') && /^proj/.test((await rows(p))[1] || '')), 'there it is first, the board you came from second: ' + JSON.stringify(await rows(p)));
-  ok(await until(async () => (await p.title()).startsWith('other')), 'the window is titled after it');
+  ok(await until(async () => /^(\(1\) )?other/.test(await p.title())), 'the window is titled after it: ' + await p.title());
   ok((await p.locator('#pad .pagents button[aria-pressed="true"]').innerText()) === 'codex', 'the agent chosen on the other board is chosen here too');
 
   // --- renaming: double-click the name in the list

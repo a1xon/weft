@@ -87,7 +87,6 @@ function loadState(m) {
   S.models = m.models || {};
   S.usage = m.usage || {}; S.usageV++;
   S.dirs = m.project.dirs || {};
-  document.title = `${m.project.name} – weft`;
   BD.on = Array.isArray(m.boards);
   onBoards(m.boards || []);
   S.rt.clear();
@@ -119,6 +118,7 @@ function loadState(m) {
   applyBootAt();
   watchDir(newDir());   // the folder new agents start in, if it is not the project's
   if (S.focus) send('watch', { id: S.focus });
+  tellFront(true);
   // the first thing you see: where you are, and a prompt waiting for you; unless agents are at work,
   // then it is the board (the bar at the bottom still takes a prompt)
   if (!padShown) { padShown = true; if (!boardActive()) openPad(); }
